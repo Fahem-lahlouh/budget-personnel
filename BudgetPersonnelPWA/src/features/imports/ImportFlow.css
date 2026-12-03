@@ -76,6 +76,25 @@
   gap: 8px;
 }
 
+.review-bulk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+}
+
+.review-bulk .import-flow__hint {
+  margin: 0;
+  max-width: none;
+}
+
+.review-bulk .btn {
+  flex-shrink: 0;
+}
+
 .review-list {
   list-style: none;
   margin: 0;

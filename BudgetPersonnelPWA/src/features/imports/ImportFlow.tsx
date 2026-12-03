@@ -42,6 +42,8 @@ interface ReviewRow {
   label: string
   amount: number | null
   kind: TransactionKind
+  /** Date déduite d'un jour relatif (« Mardi », « Hier ») : à vérifier. */
+  relativeDate: boolean
   categoryId: string | null
   merchantId: string | null
   suggestedMerchantName: string | null
@@ -129,7 +131,7 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
           'Aucune opération reconnue',
           text.trim().length === 0
             ? 'Aucun texte n’a pu être lu sur cette image. Vérifiez qu’elle est nette, bien éclairée et prise droit, sans reflet.'
-            : 'Du texte a été lu, mais aucune ligne au format « date + libellé + montant » (ex. « 05/09 CARREFOUR -45,90 »). Cadrez la liste des opérations de votre relevé, dates comprises.',
+            : 'Du texte a été lu, mais aucune opération datée avec un montant (ex. « 05/09 CARREFOUR -45,90 » ou « Auchan 18,46 € » suivi de « Mardi »). Cadrez la liste des opérations, dates comprises.',
         )
         return
       }
@@ -159,6 +161,7 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
           label: line.label,
           amount: line.amount,
           kind: line.kind,
+          relativeDate: line.relativeDate,
           categoryId: proposal.categoryId,
           merchantId: proposal.merchantId,
           suggestedMerchantName: proposal.merchantId ? null : proposal.suggestedMerchantName,
@@ -200,6 +203,8 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
       current.map((row) => {
         if (row.tempId !== tempId) return row
         const updated = { ...row, ...patch }
+        // Une date corrigée à la main n'est plus une déduction à vérifier.
+        if (patch.date !== undefined) updated.relativeDate = false
         // Renseigner ce qui manquait vaut sélection : sans cela il faudrait
         // encore toucher « Valider » sur une ligne qu'on vient de compléter.
         if (!canValidateRow(row) && canValidateRow(updated) && !updated.isDuplicate) {
@@ -219,6 +224,22 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
       current.map((row) => (canValidateRow(row) ? { ...row, decision: 'valider' } : row)),
     )
   }
+  // Cartes Apple et nombre d'applications n'écrivent pas le signe des achats :
+  // l'app ne tranche pas seule, mais un geste suffit à les déclarer tous.
+  const unsignedCount = rows.filter((row) => row.kind === 'inconnu').length
+  const hasRelativeDates = rows.some((row) => row.relativeDate)
+  const markUnsignedAsExpenses = () => {
+    haptic('light')
+    setRows((current) =>
+      current.map((row) => {
+        if (row.kind !== 'inconnu') return row
+        const updated: ReviewRow = { ...row, kind: 'depense' }
+        if (!updated.isDuplicate && canValidateRow(updated)) updated.decision = 'valider'
+        return updated
+      }),
+    )
+  }
+
   const selectNone = () => {
     haptic('light')
     setRows((current) => current.map((row) => ({ ...row, decision: 'ignorer' })))
@@ -388,6 +409,26 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
             </div>
           </div>
 
+          {unsignedCount > 0 ? (
+            <div className="review-bulk">
+              <p className="import-flow__hint">
+                {unsignedCount === 1
+                  ? '1 montant n’a pas de signe + ou − : l’image ne dit pas s’il s’agit d’une dépense.'
+                  : `${unsignedCount} montants n’ont pas de signe + ou − : l’image ne dit pas s’il s’agit de dépenses.`}
+              </p>
+              <Button variant="soft" onClick={markUnsignedAsExpenses}>
+                {unsignedCount === 1 ? 'C’est une dépense' : 'Ce sont des dépenses'}
+              </Button>
+            </div>
+          ) : null}
+
+          {hasRelativeDates ? (
+            <p className="import-flow__hint">
+              Les jours écrits en toutes lettres (« Mardi », « Hier »…) ont été convertis en dates à
+              partir d’aujourd’hui. Si la capture est plus ancienne, corrigez-les avec « Modifier ».
+            </p>
+          ) : null}
+
           {/* Au tout premier import, l'app n'a encore rien appris : aucune ligne
               n'a de catégorie, donc aucune n'est importable. Sans un mot
               d'explication, l'écran semble bloqué. */}
@@ -443,7 +484,7 @@ function toImportedTransaction(
     merchantId: row.merchantId,
     suggestedMerchantName: row.suggestedMerchantName,
     confidence: {
-      date: row.date ? 'haute' : 'faible',
+      date: !row.date ? 'faible' : row.relativeDate ? 'moyenne' : 'haute',
       amount: row.amount ? 'haute' : 'faible',
       merchant: row.merchantConfidence,
       category: row.categoryConfidence,
@@ -479,6 +520,7 @@ function ReviewRowCard({ row, onChange }: { row: ReviewRow; onChange: (patch: Pa
             {row.kind === 'depense' ? <TagChip label="Dépense" tone="negative" /> : null}
             {row.kind === 'revenu' ? <TagChip label="Revenu" tone="positive" /> : null}
             {!row.categoryId ? <TagChip label="Catégorie à choisir" tone="neutral" /> : null}
+            {row.relativeDate ? <TagChip label="Date déduite" tone="neutral" /> : null}
           </div>
         </div>
         <span className="tnum" style={{ fontWeight: 700 }}>

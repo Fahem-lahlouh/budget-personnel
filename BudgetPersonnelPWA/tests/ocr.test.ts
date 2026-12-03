@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseFrenchAmount, parseFrenchDate } from '@/services/ocr/amountParser'
 import { normalizeMerchantLabel, brandKey } from '@/services/ocr/merchantNormalizer'
 import { parseStatementLine, parseStatementText } from '@/services/ocr/transactionParser'
+import { findDateInLine } from '@/services/ocr/dateExpressions'
 import { computeFingerprint } from '@/services/ocr/fingerprint'
 import { buildExistingFingerprints, isDuplicateFingerprint } from '@/services/ocr/duplicateDetector'
 import { proposeCategorization } from '@/services/ocr/categorizationEngine'
@@ -90,6 +91,7 @@ describe('parseStatementLine', () => {
       label: 'CB AUCHAN PARIS 15',
       amount: 25.9,
       kind: 'depense',
+      relativeDate: false,
     })
   })
 
@@ -236,6 +238,179 @@ describe('parseStatementText — capture d’application bancaire', () => {
     const result = parseStatementText(text, 2026)
     expect(result).toHaveLength(1)
     expect(result[0].label).toBe('CB BOULANGERIE')
+  })
+})
+
+// Cartes Apple (Wallet) : montant sans signe sur la ligne de l'enseigne, lieu
+// ou moyen de paiement dessous, puis un jour relatif pour la semaine écoulée.
+// Texte tel que Tesseract le restitue sur une vraie capture.
+describe('parseStatementText — Cartes Apple (Wallet)', () => {
+  // Jeudi 3 décembre 2026.
+  const today = new Date(2026, 11, 3, 19, 15)
+  const capture = [
+    'Dernières transactions',
+    '',
+    'Auchan 18,46 €',
+    'Cergy, Île-de-France',
+    '',
+    'Mardi',
+    '',
+    'CosMos Restaurant 28,80 €',
+    'Puiseux-Pontoise, Île-de-France',
+    '',
+    'Lundi',
+    '',
+    'Action 12,94 €',
+    'Apple Pay',
+    '',
+    'Samedi',
+    '',
+    'H.market 23,65 €',
+    "Saint-Ouen-l'Aumône, Île-de-France",
+    '',
+    'Samedi',
+    '',
+    'Mosquée des Abeilles 5,00 €',
+    'Levallois-Perret, Île-de-France',
+    '',
+    'Vendredi',
+    '',
+    'Carrefour Market 7,84 €',
+    'Conflans-Sainte-Honorine, Île-de-France',
+    '',
+    '26/11/26',
+  ].join('\n')
+
+  it('retrouve toutes les opérations, y compris celles datées d’un jour de la semaine', () => {
+    const result = parseStatementText(capture, 2026, today)
+    expect(result.map((row) => [row.label, row.amount])).toEqual([
+      ['Auchan', 18.46],
+      ['CosMos Restaurant', 28.8],
+      ['Action', 12.94],
+      ['H.market', 23.65],
+      ['Mosquée des Abeilles', 5],
+      ['Carrefour Market', 7.84],
+    ])
+  })
+
+  it('convertit chaque jour relatif en date à partir d’aujourd’hui', () => {
+    const result = parseStatementText(capture, 2026, today)
+    expect(result.map((row) => [row.date, row.relativeDate])).toEqual([
+      ['2026-12-01', true],
+      ['2026-11-30', true],
+      ['2026-11-28', true],
+      ['2026-11-28', true],
+      ['2026-11-27', true],
+      ['2026-11-26', false],
+    ])
+  })
+
+  it('laisse le sens à préciser : Wallet n’écrit pas le signe des achats', () => {
+    expect(parseStatementText(capture, 2026, today).every((row) => row.kind === 'inconnu')).toBe(true)
+  })
+
+  it('lit un remboursement signé comme un revenu', () => {
+    const [row] = parseStatementText('Remboursement +5,00 €\nApple Pay\nHier', 2026, today)
+    expect(row.kind).toBe('revenu')
+    expect(row.date).toBe('2026-12-02')
+  })
+
+  it('ignore le chevron de liste que l’OCR lit après le montant', () => {
+    const [row] = parseStatementText('Auchan 18,46 € >\nCergy\nMardi', 2026, today)
+    expect(row.amount).toBe(18.46)
+    expect(row.label).toBe('Auchan')
+  })
+
+  it('ne prend pas un libellé contenant un jour pour une date', () => {
+    const result = parseStatementText('Samedi Boulangerie 4,20 €\nMardi', 2026, today)
+    expect(result).toHaveLength(1)
+    expect(result[0].label).toBe('Samedi Boulangerie')
+    expect(result[0].date).toBe('2026-12-01')
+  })
+})
+
+describe('findDateInLine — expressions de date', () => {
+  const today = new Date(2026, 11, 3) // jeudi
+
+  it.each([
+    ['Aujourd’hui', '2026-12-03'],
+    ["Aujourd'hui, 14:32", '2026-12-03'],
+    ['Il y a 2 heures', '2026-12-03'],
+    ['Hier', '2026-12-02'],
+    ['Hier à 08h15', '2026-12-02'],
+    ['Avant-hier', '2026-12-01'],
+    ['Il y a 3 jours', '2026-11-30'],
+    ['En attente · Mardi', '2026-12-01'],
+    ['Jeudi', '2026-11-26'],
+    ['Yesterday', '2026-12-02'],
+  ])('« %s » → %s', (text, expected) => {
+    const found = findDateInLine(text, 2026, today)
+    expect(found?.date).toBe(expected)
+    expect(found?.relative).toBe(true)
+  })
+
+  it.each([
+    ['26 nov.', '2026-11-26'],
+    ['1er décembre 2026', '2026-12-01'],
+    ['Lundi 30 novembre', '2026-11-30'],
+    ['15 févr. 2025', '2025-02-15'],
+    ['3 août', '2026-08-03'],
+  ])('lit la date en toutes lettres « %s »', (text, expected) => {
+    const found = findDateInLine(text, 2026, today)
+    expect(found?.date).toBe(expected)
+    expect(found?.relative).toBe(false)
+    expect(found?.standalone).toBe(true)
+  })
+
+  it('place dans l’année passée une date sans année qui serait dans le futur', () => {
+    const january = new Date(2027, 0, 2)
+    expect(findDateInLine('28 déc.', 2027, january)?.date).toBe('2026-12-28')
+    expect(findDateInLine('28/12', 2027, january)?.date).toBe('2026-12-28')
+  })
+
+  it('ne voit pas de date dans un libellé ordinaire', () => {
+    expect(findDateInLine('12 marseille', 2026, today)).toBeNull()
+    expect(findDateInLine('Samedi Boulangerie', 2026, today)).toBeNull()
+    expect(findDateInLine('Cergy, Île-de-France', 2026, today)).toBeNull()
+  })
+
+  it('distingue une ligne de date d’une ligne qui en contient une', () => {
+    expect(findDateInLine('Enregistré le 2026-09-04', 2026, today)?.standalone).toBe(false)
+    expect(findDateInLine('Lundi 30/11/2026', 2026, today)?.standalone).toBe(true)
+  })
+})
+
+// Beaucoup d'applications regroupent les opérations sous un en-tête de jour.
+describe('parseStatementText — dates en en-tête de groupe', () => {
+  const today = new Date(2026, 11, 3)
+  const capture = [
+    'Mes opérations',
+    'Aujourd’hui',
+    'CARREFOUR CITY -12,40 €',
+    'BOULANGERIE PAUL -3,20 €',
+    'Lundi 30 novembre',
+    'SNCF -45,00 €',
+    'Paiement carte',
+    'VIREMENT RECU +100,00 €',
+    '28 nov.',
+    'LIDL -23,10 €',
+  ].join('\n')
+
+  it('date chaque opération avec l’en-tête qui la précède', () => {
+    const result = parseStatementText(capture, 2026, today)
+    expect(result.map((row) => [row.label, row.date])).toEqual([
+      ['CARREFOUR CITY', '2026-12-03'],
+      ['BOULANGERIE PAUL', '2026-12-03'],
+      ['SNCF', '2026-11-30'],
+      ['VIREMENT RECU', '2026-11-30'],
+      ['LIDL', '2026-11-28'],
+    ])
+  })
+
+  it('garde la lecture « date sous l’opération » quand une date suit la dernière', () => {
+    const text = ['Mardi', 'Auchan 18,46 €', 'Lundi', 'Action 12,94 €', 'Samedi'].join('\n')
+    const result = parseStatementText(text, 2026, today)
+    expect(result.map((row) => row.date)).toEqual(['2026-11-30', '2026-11-28'])
   })
 })
 
