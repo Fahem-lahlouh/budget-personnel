@@ -64,28 +64,31 @@ export function proposeCategorization(rawLabel: string, ctx: CategorizationConte
   }
 
   const key = brandKey(normalized)
-  if (key.length >= 3) {
-    const fuzzyMerchant = ctx.merchants.find((m) => {
-      const merchantNormalized = normalizeMerchantLabel(m.name)
-      return merchantNormalized === key || brandKey(merchantNormalized) === key
-    })
-    if (fuzzyMerchant) {
-      const category = mostFrequentCategory(ctx.expenses, fuzzyMerchant.id)
-      return {
-        categoryId: category,
-        merchantId: fuzzyMerchant.id,
-        suggestedMerchantName: null,
-        expenseType: null,
-        merchantConfidence: 'moyenne',
-        categoryConfidence: category ? 'moyenne' : 'faible',
-      }
+  // Sans espaces ni ponctuation, « H.market » et « Hmarket » sont la même
+  // enseigne : sans ce rapprochement, l'import en créerait un doublon.
+  const compactLabel = compact(normalized)
+  const fuzzyMerchant = ctx.merchants.find((m) => {
+    const merchantNormalized = normalizeMerchantLabel(m.name)
+    if (key.length >= 3 && (merchantNormalized === key || brandKey(merchantNormalized) === key)) return true
+    const compactMerchant = compact(merchantNormalized)
+    return compactMerchant.length >= 4 && compactMerchant === compactLabel
+  })
+  if (fuzzyMerchant) {
+    const category = mostFrequentCategory(ctx.expenses, fuzzyMerchant.id)
+    return {
+      categoryId: category,
+      merchantId: fuzzyMerchant.id,
+      suggestedMerchantName: null,
+      expenseType: null,
+      merchantConfidence: 'moyenne',
+      categoryConfidence: category ? 'moyenne' : 'faible',
     }
   }
 
   return {
     categoryId: null,
     merchantId: null,
-    suggestedMerchantName: titleCase(normalized || rawLabel.trim()),
+    suggestedMerchantName: displayName(rawLabel, normalized),
     expenseType: null,
     merchantConfidence: 'faible',
     categoryConfidence: 'faible',
@@ -107,6 +110,21 @@ function mostFrequentCategory(expenses: Expense[], merchantId: string): string |
     }
   }
   return best
+}
+
+/**
+ * Nom d'enseigne à proposer. Un libellé déjà en casse mixte (« Mosquée des
+ * Abeilles », tel que l'écrit Cartes Apple) est gardé tel quel, accents
+ * compris ; un libellé bancaire tout en majuscules est remis en forme.
+ */
+function displayName(rawLabel: string, normalized: string): string {
+  const raw = rawLabel.trim().replace(/\s+/g, ' ')
+  if (/[a-zà-ÿ]/.test(raw) && /[A-ZÀ-Ý]/.test(raw)) return raw
+  return titleCase(normalized || raw)
+}
+
+function compact(value: string): string {
+  return value.replace(/[^A-Z0-9]/g, '')
 }
 
 function titleCase(value: string): string {

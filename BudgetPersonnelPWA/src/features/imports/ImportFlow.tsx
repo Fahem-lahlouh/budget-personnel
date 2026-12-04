@@ -4,6 +4,7 @@ import { useToast } from '@/app/ToastContext'
 import { Sheet } from '@/components/Sheet'
 import { Card, EmptyState, SectionHeader, TagChip } from '@/components/Card'
 import { Button } from '@/components/Button'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { AmountInput, DateField } from '@/components/Field'
 import { Icon } from '@/design-system/Icon'
 import { haptic } from '@/utils/haptics'
@@ -14,11 +15,13 @@ import {
   importedTransactionRepository,
   merchantAliasRepository,
   categorizationRuleRepository,
+  categoryRepository,
 } from '@/repositories'
 import { preprocessImageForOcr, ImageDecodeError } from '@/services/ocr/imagePreprocess'
 import { runOcr, OcrCancelledError, type OcrRunHandle } from '@/services/ocr/tesseractClient'
 import { parseStatementText } from '@/services/ocr/transactionParser'
-import { normalizeMerchantLabel } from '@/services/ocr/merchantNormalizer'
+import { brandKey, normalizeMerchantLabel } from '@/services/ocr/merchantNormalizer'
+import { guessCategory, type CategoryIdea } from '@/services/ocr/categoryGuesser'
 import { computeFingerprint } from '@/services/ocr/fingerprint'
 import { buildExistingFingerprints, isDuplicateFingerprint } from '@/services/ocr/duplicateDetector'
 import { proposeCategorization } from '@/services/ocr/categorizationEngine'
@@ -45,6 +48,8 @@ interface ReviewRow {
   /** Date déduite d'un jour relatif (« Mardi », « Hier ») : à vérifier. */
   relativeDate: boolean
   categoryId: string | null
+  /** Catégorie devinée qui n'existe pas encore : proposée à la création. */
+  newCategory: CategoryIdea | null
   merchantId: string | null
   suggestedMerchantName: string | null
   merchantConfidence: ConfidenceLevel
@@ -87,6 +92,9 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
   const [rows, setRows] = useState<ReviewRow[]>([])
   const [sourceLabel, setSourceLabel] = useState('')
   const [failure, setFailure] = useState<{ title: string; message: string } | null>(null)
+  /** Crédits (+) lus sur l'image, écartés : seules les dépenses s'importent. */
+  const [creditCount, setCreditCount] = useState(0)
+  const [categoryOfferOpen, setCategoryOfferOpen] = useState(false)
   const ocrHandleRef = useRef<OcrRunHandle | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -96,6 +104,8 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
     setPhase('preparing')
     setRows([])
     setFailure(null)
+    setCreditCount(0)
+    setCategoryOfferOpen(false)
     ocrHandleRef.current = null
   }, [])
 
@@ -126,6 +136,19 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
       ocrHandleRef.current = null
 
       const parsed = parseStatementText(text, data.year)
+      // L'app ne suit que les dépenses : un crédit signé « + » (remboursement,
+      // virement reçu) est écarté d'office, et tout le reste est une dépense —
+      // Cartes Apple n'écrit d'ailleurs aucun signe devant ses achats.
+      const credits = parsed.filter((line) => line.kind === 'revenu')
+      const debits = parsed.filter((line) => line.kind !== 'revenu')
+      setCreditCount(credits.length)
+      if (parsed.length > 0 && debits.length === 0) {
+        fail(
+          'Aucune dépense sur cette image',
+          'Seuls des crédits (montants précédés d’un « + ») ont été lus. L’app ne suit que les dépenses : le salaire se règle dans le mois.',
+        )
+        return
+      }
       if (parsed.length === 0) {
         fail(
           'Aucune opération reconnue',
@@ -145,13 +168,17 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
       const existingFingerprints = buildExistingFingerprints(allExpenses, data.merchantName)
       for (const fp of importedFingerprints) existingFingerprints.add(fp)
 
-      const nextRows: ReviewRow[] = parsed.map((line) => {
+      const nextRows: ReviewRow[] = debits.map((line) => {
         const proposal = proposeCategorization(line.label, {
           rules,
           aliases,
           merchants: data.merchants,
           expenses: allExpenses,
         })
+        // Rien d'appris pour ce libellé : on devine d'après le type de
+        // commerce (« Restaurant », « Auchan »…), quitte à proposer une
+        // catégorie qui n'existe pas encore.
+        const guess = proposal.categoryId ? null : guessCategory(line.label, data.categories)
         const fingerprint = computeFingerprint(line.date, line.amount, line.label)
         const isDuplicate = isDuplicateFingerprint(fingerprint, existingFingerprints)
         const row: ReviewRow = {
@@ -160,13 +187,14 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
           date: line.date,
           label: line.label,
           amount: line.amount,
-          kind: line.kind,
+          kind: 'depense',
           relativeDate: line.relativeDate,
-          categoryId: proposal.categoryId,
+          categoryId: proposal.categoryId ?? guess?.categoryId ?? null,
+          newCategory: guess?.newCategory ?? null,
           merchantId: proposal.merchantId,
           suggestedMerchantName: proposal.merchantId ? null : proposal.suggestedMerchantName,
           merchantConfidence: proposal.merchantConfidence,
-          categoryConfidence: proposal.categoryConfidence,
+          categoryConfidence: guess?.categoryId ? 'moyenne' : proposal.categoryConfidence,
           fingerprint,
           isDuplicate,
           decision: 'ignorer',
@@ -179,6 +207,8 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
 
       setRows(nextRows)
       setStep('review')
+      // Des catégories à créer ? On les propose tout de suite, d'un seul « oui ».
+      if (nextRows.some((row) => !row.categoryId && row.newCategory)) setCategoryOfferOpen(true)
     } catch (error) {
       if (error instanceof OcrCancelledError) {
         reset()
@@ -224,19 +254,67 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
       current.map((row) => (canValidateRow(row) ? { ...row, decision: 'valider' } : row)),
     )
   }
-  // Cartes Apple et nombre d'applications n'écrivent pas le signe des achats :
-  // l'app ne tranche pas seule, mais un geste suffit à les déclarer tous.
-  const unsignedCount = rows.filter((row) => row.kind === 'inconnu').length
   const hasRelativeDates = rows.some((row) => row.relativeDate)
-  const markUnsignedAsExpenses = () => {
+
+  /** Catégories proposées à la création, chacune avec les dépenses concernées. */
+  const categoryOffers = (() => {
+    const byName = new Map<string, { idea: CategoryIdea; labels: string[] }>()
+    for (const row of rows) {
+      if (row.categoryId || !row.newCategory) continue
+      const entry = byName.get(row.newCategory.name) ?? { idea: row.newCategory, labels: [] }
+      entry.labels.push(row.label)
+      byName.set(row.newCategory.name, entry)
+    }
+    return [...byName.values()]
+  })()
+
+  /** Range une ligne dans une catégorie, et avec elle les lignes du même commerce. */
+  const assignCategory = (tempId: string, categoryId: string) => {
     haptic('light')
+    setRows((current) => {
+      const source = current.find((row) => row.tempId === tempId)
+      const brand = source ? brandKey(normalizeMerchantLabel(source.label)) : ''
+      return current.map((row) => {
+        const sameShop =
+          row.tempId === tempId ||
+          (!row.categoryId && brand.length >= 3 && brandKey(normalizeMerchantLabel(row.label)) === brand)
+        if (!sameShop) return row
+        const updated: ReviewRow = { ...row, categoryId, newCategory: null, categoryConfidence: 'haute' }
+        if (!updated.isDuplicate && canValidateRow(updated)) updated.decision = 'valider'
+        return updated
+      })
+    })
+  }
+
+  /**
+   * Crée les catégories proposées (ou retrouve celles qui existent déjà sous
+   * ce nom), les applique aux dépenses concernées et les sélectionne.
+   */
+  const acceptCategoryOffers = async (names?: string[]) => {
+    setCategoryOfferOpen(false)
+    const wanted = categoryOffers.filter((offer) => !names || names.includes(offer.idea.name))
+    if (wanted.length === 0) return
+    const created = new Map<string, string>()
+    for (const { idea } of wanted) {
+      const existing = data.categories.find((category) => category.name.toLowerCase() === idea.name.toLowerCase())
+      created.set(idea.name, existing ? existing.id : (await categoryRepository.create(idea.name, idea.icon)).id)
+    }
+    await data.refresh()
     setRows((current) =>
       current.map((row) => {
-        if (row.kind !== 'inconnu') return row
-        const updated: ReviewRow = { ...row, kind: 'depense' }
+        const categoryId = row.newCategory && !row.categoryId ? created.get(row.newCategory.name) : undefined
+        if (!categoryId) return row
+        const updated: ReviewRow = { ...row, categoryId, newCategory: null, categoryConfidence: 'moyenne' }
         if (!updated.isDuplicate && canValidateRow(updated)) updated.decision = 'valider'
         return updated
       }),
+    )
+    haptic('success')
+    notify(
+      wanted.length === 1
+        ? `Catégorie « ${wanted[0].idea.name} » ajoutée`
+        : `${wanted.length} catégories ajoutées`,
+      'success',
     )
   }
 
@@ -409,15 +487,23 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
             </div>
           </div>
 
-          {unsignedCount > 0 ? (
+          {creditCount > 0 ? (
+            <p className="import-flow__hint">
+              {creditCount === 1
+                ? '1 crédit (montant en « + ») a été écarté : seules les dépenses s’importent.'
+                : `${creditCount} crédits (montants en « + ») ont été écartés : seules les dépenses s’importent.`}
+            </p>
+          ) : null}
+
+          {categoryOffers.length > 0 && !categoryOfferOpen ? (
             <div className="review-bulk">
               <p className="import-flow__hint">
-                {unsignedCount === 1
-                  ? '1 montant n’a pas de signe + ou − : l’image ne dit pas s’il s’agit d’une dépense.'
-                  : `${unsignedCount} montants n’ont pas de signe + ou − : l’image ne dit pas s’il s’agit de dépenses.`}
+                {categoryOffers.length === 1
+                  ? `Catégorie proposée : « ${categoryOffers[0].idea.name} ».`
+                  : `Catégories proposées : ${categoryOffers.map((offer) => `« ${offer.idea.name} »`).join(', ')}.`}
               </p>
-              <Button variant="soft" onClick={markUnsignedAsExpenses}>
-                {unsignedCount === 1 ? 'C’est une dépense' : 'Ce sont des dépenses'}
+              <Button variant="soft" onClick={() => void acceptCategoryOffers()}>
+                Ajouter
               </Button>
             </div>
           ) : null}
@@ -432,10 +518,10 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
           {/* Au tout premier import, l'app n'a encore rien appris : aucune ligne
               n'a de catégorie, donc aucune n'est importable. Sans un mot
               d'explication, l'écran semble bloqué. */}
-          {rows.length > 0 && selectableRows.length === 0 ? (
+          {rows.some((row) => !row.categoryId) ? (
             <p className="import-flow__hint">
-              Une catégorie est nécessaire pour enregistrer une dépense. Touchez « Compléter »
-              sur une ligne pour la choisir — les suivantes seront reconnues toutes seules.
+              Touchez une catégorie sous chaque dépense restante : elle sera retenue, et ce
+              commerce sera reconnu tout seul la prochaine fois.
             </p>
           ) : null}
 
@@ -450,10 +536,30 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
                   key={row.tempId}
                   row={row}
                   onChange={(patch) => updateRow(row.tempId, patch)}
+                  onPickCategory={(categoryId) => assignCategory(row.tempId, categoryId)}
+                  onCreateCategory={(name) => void acceptCategoryOffers([name])}
                 />
               ))}
             </ul>
           )}
+
+          <ConfirmDialog
+            open={categoryOfferOpen && categoryOffers.length > 0}
+            title={
+              categoryOffers.length === 1
+                ? `Ajouter la catégorie « ${categoryOffers[0]?.idea.name} » ?`
+                : `Ajouter ${categoryOffers.length} catégories ?`
+            }
+            message={`${categoryOffers
+              .map((offer) => `« ${offer.idea.name} » pour ${offer.labels.join(', ')}`)
+              .join(' ; ')}. ${
+              categoryOffers.length === 1 ? 'Elle sera ajoutée' : 'Elles seront ajoutées'
+            } à vos catégories et appliquée${categoryOffers.length === 1 ? '' : 's'} à ces dépenses.`}
+            confirmLabel="Ajouter"
+            destructive={false}
+            onConfirm={() => void acceptCategoryOffers()}
+            onCancel={() => setCategoryOfferOpen(false)}
+          />
 
           <div className="import-flow__footer">
             <Button block onClick={() => void commit()} disabled={selectedCount === 0 || step === 'saving'}>
@@ -496,7 +602,17 @@ function toImportedTransaction(
   }
 }
 
-function ReviewRowCard({ row, onChange }: { row: ReviewRow; onChange: (patch: Partial<ReviewRow>) => void }) {
+function ReviewRowCard({
+  row,
+  onChange,
+  onPickCategory,
+  onCreateCategory,
+}: {
+  row: ReviewRow
+  onChange: (patch: Partial<ReviewRow>) => void
+  onPickCategory: (categoryId: string) => void
+  onCreateCategory: (name: string) => void
+}) {
   const data = useData()
   const categoryName = row.categoryId ? data.categoryName(row.categoryId) : undefined
   const merchantName = row.merchantId ? data.merchantName(row.merchantId) : row.suggestedMerchantName
@@ -508,18 +624,13 @@ function ReviewRowCard({ row, onChange }: { row: ReviewRow; onChange: (patch: Pa
 
   return (
     <li
-      className={`review-row ${row.isDuplicate ? 'review-row--duplicate' : ''} ${row.decision === 'ignorer' ? 'review-row--ignored' : ''}`}
+      className={`review-row ${row.isDuplicate ? 'review-row--duplicate' : ''} ${row.decision === 'ignorer' && row.categoryId ? 'review-row--ignored' : ''}`}
     >
       <div className="review-row__head">
         <div>
           <div className="review-row__label">{row.label}</div>
-          <div className="review-row__raw">{row.rawLine}</div>
           <div className="review-row__badges">
             {row.isDuplicate ? <TagChip label="Doublon probable" tone="warning" /> : null}
-            {row.kind === 'inconnu' ? <TagChip label="Type à préciser" tone="warning" /> : null}
-            {row.kind === 'depense' ? <TagChip label="Dépense" tone="negative" /> : null}
-            {row.kind === 'revenu' ? <TagChip label="Revenu" tone="positive" /> : null}
-            {!row.categoryId ? <TagChip label="Catégorie à choisir" tone="neutral" /> : null}
             {row.relativeDate ? <TagChip label="Date déduite" tone="neutral" /> : null}
           </div>
         </div>
@@ -531,7 +642,7 @@ function ReviewRowCard({ row, onChange }: { row: ReviewRow; onChange: (patch: Pa
       <div className="review-row__meta">
         <span>{row.date ?? 'Date inconnue'}</span>
         <span>·</span>
-        <span>{categoryName ?? 'Sans catégorie'}</span>
+        <span>{categoryName ?? 'Catégorie à choisir'}</span>
         {merchantName ? (
           <>
             <span>·</span>
@@ -540,53 +651,48 @@ function ReviewRowCard({ row, onChange }: { row: ReviewRow; onChange: (patch: Pa
         ) : null}
       </div>
 
+      {/* Sans catégorie, on la choisit d'un geste, ici même — sans ouvrir de
+          formulaire. Une catégorie devinée mais absente des Réglages vient en
+          tête, prête à être créée. */}
+      {!row.categoryId ? (
+        <div className="review-picker" role="group" aria-label={`Catégorie pour ${row.label}`}>
+          {row.newCategory ? (
+            <button
+              type="button"
+              className="review-picker__chip review-picker__chip--new"
+              onClick={() => onCreateCategory(row.newCategory!.name)}
+            >
+              + {row.newCategory.name}
+            </button>
+          ) : null}
+          {data.categories.map((category) => (
+            <button
+              key={category.id}
+              type="button"
+              className="review-picker__chip"
+              onClick={() => onPickCategory(category.id)}
+            >
+              {category.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       <div className="review-row__actions">
         <Button variant="soft" onClick={() => onChange({ editing: !row.editing })}>
           {row.editing ? 'Fermer' : 'Modifier'}
         </Button>
-        {/* Une ligne incomplète n'est pas un cul-de-sac : le bouton ouvre le
-            formulaire sur ce qui manque au lieu d'être grisé sans explication. */}
-        {row.decision === 'ignorer' && !canValidateRow(row) ? (
-          <Button variant="primary" onClick={() => onChange({ editing: true })}>
-            Compléter
-          </Button>
-        ) : (
+        {canValidateRow(row) ? (
           <Button variant={row.decision === 'valider' ? 'danger' : 'primary'} onClick={toggleDecision}>
             {row.decision === 'valider' ? 'Ignorer' : 'Valider'}
           </Button>
-        )}
+        ) : null}
       </div>
 
       {row.editing ? (
         <div className="review-row__form">
           <AmountInput label="Montant" value={row.amount ?? 0} onChange={(value) => onChange({ amount: value })} />
           <DateField label="Date" value={row.date ?? ''} onChange={(value) => onChange({ date: value })} />
-
-          {/* Toujours modifiable : l'OCR confond « - » et « — », ou perd le
-              signe d'un montant collé au libellé. */}
-          <div className="field">
-            <span className="field__label">Type d’opération</span>
-            <div className="review-row__form-grid">
-              <Button
-                variant={row.kind === 'depense' ? 'primary' : 'soft'}
-                onClick={() => onChange({ kind: 'depense' })}
-              >
-                Dépense
-              </Button>
-              <Button
-                variant={row.kind === 'revenu' ? 'primary' : 'soft'}
-                onClick={() => onChange({ kind: 'revenu' })}
-              >
-                Revenu
-              </Button>
-            </div>
-            {row.kind === 'revenu' ? (
-              <p className="review-row__note">
-                Un revenu ne s’importe pas ici : renseignez votre salaire dans les réglages du
-                mois. Choisissez « Dépense » si l’opération en est une.
-              </p>
-            ) : null}
-          </div>
 
           <div className="field">
             <label className="field__label" htmlFor={`cat-${row.tempId}`}>
