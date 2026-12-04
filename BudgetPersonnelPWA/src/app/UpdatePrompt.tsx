@@ -39,11 +39,26 @@ export function UpdatePrompt() {
     },
   })
 
+  // La nouvelle version a pris la main (elle n'attend plus, voir
+  // `vite.config.ts`) : la page affichée est encore l'ancienne, on la
+  // recharge. Pas à la toute première installation, où rien ne change.
+  const [takenOver, setTakenOver] = useState(false)
   useEffect(() => {
-    if (!needRefresh) return
+    if (!('serviceWorker' in navigator)) return
+    const hadController = navigator.serviceWorker.controller !== null
+    const onChange = () => {
+      if (hadController) setTakenOver(true)
+    }
+    navigator.serviceWorker.addEventListener('controllerchange', onChange)
+    return () => navigator.serviceWorker.removeEventListener('controllerchange', onChange)
+  }, [])
+
+  useEffect(() => {
+    if (!needRefresh && !takenOver) return
     const apply = () => {
       if (isBusy()) return false
-      void updateServiceWorker(true)
+      if (takenOver) window.location.reload()
+      else void updateServiceWorker(true)
       return true
     }
     if (apply()) return
@@ -51,7 +66,7 @@ export function UpdatePrompt() {
       if (apply()) window.clearInterval(id)
     }, 2000)
     return () => window.clearInterval(id)
-  }, [needRefresh, updateServiceWorker])
+  }, [needRefresh, takenOver, updateServiceWorker])
 
   const [dismissedOffline, setDismissedOffline] = useState(false)
 

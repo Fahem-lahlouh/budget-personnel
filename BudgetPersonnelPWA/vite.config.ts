@@ -62,6 +62,12 @@ export default defineConfig({
         navigateFallback: `${base}index.html`,
         navigateFallbackDenylist: [/^\/api/],
         cleanupOutdatedCaches: true,
+        // Une nouvelle version prend la main dès son installation, sans
+        // attendre qu'on touche « Mettre à jour » : sur iPhone, une version en
+        // attente pouvait le rester des jours. `UpdatePrompt` recharge ensuite
+        // la page au premier moment où rien n'est en cours de saisie.
+        skipWaiting: true,
+        clientsClaim: true,
         // Les moteurs OCR (wasm) et le modèle de langue française sont volumineux
         // (~7 Mo) : on ne les précache pas à l'installation, mais on les met en
         // cache dès leur premier téléchargement pour un import hors ligne ensuite.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import {
   adviceFor,
   categoryDetailSummary,
@@ -13,6 +13,11 @@ import {
   type NamedTotal,
 } from '@/services/budgetEngine'
 import type { Expense, MonthBudget, RecurringExpense } from '@/models/types'
+import { setMonthStartDay } from '@/models/types'
+
+// Ces calculs sont éprouvés sur des mois civils ; le mois calé sur la paie a
+// ses propres tests (budgetMonth.test.ts).
+beforeAll(() => setMonthStartDay(1))
 
 // MARK: - Fabriques
 

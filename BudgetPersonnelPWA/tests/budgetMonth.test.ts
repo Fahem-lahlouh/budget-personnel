@@ -7,7 +7,8 @@ import {
   monthKeyOf,
 } from '@/models/types'
 import { paceProjection, summarizeMonth } from '@/services/budgetEngine'
-import { db } from '@/repositories/db'
+import Dexie from 'dexie'
+import { BudgetDatabase, db } from '@/repositories/db'
 import { expenseRepository, settingsRepository } from '@/repositories'
 import { restoreBackup } from '@/services/backup'
 
@@ -101,7 +102,14 @@ describe('réglage du jour de début', () => {
     recurringId: null,
   })
 
+  it('va du 26 au 25 par défaut', async () => {
+    expect((await settingsRepository.get()).monthStartDay).toBe(26)
+    const created = await expenseRepository.create(input('2026-11-26'))
+    expect(created.monthKey).toBe('2026-12')
+  })
+
   it('reclasse les dépenses existantes quand il change', async () => {
+    await settingsRepository.update({ monthStartDay: 1 })
     await expenseRepository.create(input('2026-11-27'))
     await expenseRepository.create(input('2026-12-01'))
     expect((await expenseRepository.forMonth(2026, 11)).map((e) => e.date)).toEqual(['2026-11-27'])
@@ -147,5 +155,57 @@ describe('réglage du jour de début', () => {
       },
     } as unknown as Parameters<typeof restoreBackup>[0])
     expect((await expenseRepository.get(created.id))?.monthKey).toBe('2026-12')
+  })
+})
+
+describe('migration v4 — passage au mois du 26 au 25', () => {
+  /** Base telle que l'écrivait la version précédente de l'app (schéma v3). */
+  async function legacyDatabase(name: string, monthStartDay: number | undefined) {
+    const legacy = new Dexie(name)
+    legacy.version(3).stores({
+      expenses: 'id, monthKey, date, categoryId, merchantId, status, type, recurringId',
+      categories: 'id, sortOrder, name',
+      merchants: 'id, sortOrder, name',
+      recurring: 'id, sortOrder, active, categoryId',
+      monthBudgets: 'id, year',
+      settings: 'id',
+      credentials: 'id',
+      importSessions: 'id, createdAt',
+      importedTransactions: 'id, sessionId, fingerprint',
+      merchantAliases: 'id, &normalizedPattern, merchantId',
+      categorizationRules: 'id, &normalizedPattern, merchantId, categoryId',
+      receipts: 'id, &expenseId, createdAt',
+      receiptImages: 'id, receiptId',
+    })
+    await legacy.table('settings').put({ id: 'settings', theme: 'system', ...(monthStartDay ? { monthStartDay } : {}) })
+    await legacy.table('expenses').bulkPut([
+      { id: 'a', date: '2026-11-26', monthKey: '2026-11' },
+      { id: 'b', date: '2026-12-01', monthKey: '2026-12' },
+    ])
+    legacy.close()
+  }
+
+  it('range les dépenses du 26 novembre en décembre', async () => {
+    await legacyDatabase('migration-civil', 1)
+    const migrated = new BudgetDatabase('migration-civil')
+    expect((await migrated.settings.get('settings'))?.monthStartDay).toBe(26)
+    expect((await migrated.expenses.toArray()).map((e) => e.monthKey)).toEqual(['2026-12', '2026-12'])
+    migrated.close()
+  })
+
+  it('migre aussi des réglages écrits avant le choix du jour', async () => {
+    await legacyDatabase('migration-ancienne', undefined)
+    const migrated = new BudgetDatabase('migration-ancienne')
+    expect((await migrated.settings.get('settings'))?.monthStartDay).toBe(26)
+    expect((await migrated.expenses.get('a'))?.monthKey).toBe('2026-12')
+    migrated.close()
+  })
+
+  it('respecte un autre jour déjà choisi', async () => {
+    await legacyDatabase('migration-choisi', 15)
+    const migrated = new BudgetDatabase('migration-choisi')
+    expect((await migrated.settings.get('settings'))?.monthStartDay).toBe(15)
+    expect((await migrated.expenses.get('a'))?.monthKey).toBe('2026-11')
+    migrated.close()
   })
 })

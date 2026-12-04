@@ -9,7 +9,13 @@ import type {
   RecurringExpense,
   WebAuthnRecord,
 } from '@/models/types'
-import { DEFAULT_PROTECTED_FIELDS, SCHEMA_VERSION, clampMonthStartDay } from '@/models/types'
+import {
+  DEFAULT_MONTH_START_DAY,
+  DEFAULT_PROTECTED_FIELDS,
+  SCHEMA_VERSION,
+  clampMonthStartDay,
+  monthKeyOf,
+} from '@/models/types'
 import type {
   CategorizationRule,
   ImportSession,
@@ -82,6 +88,25 @@ export class BudgetDatabase extends Dexie {
       receipts: 'id, &expenseId, createdAt',
       receiptImages: 'id, receiptId',
     })
+
+    // v4 : le mois budgétaire va du 26 au 25 par défaut. Des réglages restés
+    // au mois civil — le choix du jour venait d'apparaître et n'avait pas été
+    // fait — passent au 26, et chaque dépense est rangée dans son nouveau
+    // mois. Un autre jour déjà choisi est laissé tel quel.
+    this.version(4)
+      .stores({})
+      .upgrade(async (tx) => {
+        const settings = tx.table<AppSettings, string>('settings')
+        const stored = await settings.get('settings')
+        if (stored && clampMonthStartDay(stored.monthStartDay ?? 1) !== 1) return
+        if (stored) await settings.update('settings', { monthStartDay: DEFAULT_MONTH_START_DAY })
+        await tx
+          .table<Expense, string>('expenses')
+          .toCollection()
+          .modify((expense) => {
+            expense.monthKey = monthKeyOf(expense.date, DEFAULT_MONTH_START_DAY)
+          })
+      })
   }
 }
 
@@ -101,7 +126,7 @@ export function defaultSettings(): AppSettings {
     keepReceiptImages: true,
     lastBackupAt: null,
     demoSeeded: false,
-    monthStartDay: 1,
+    monthStartDay: DEFAULT_MONTH_START_DAY,
   }
 }
 

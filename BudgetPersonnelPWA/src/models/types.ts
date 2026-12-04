@@ -251,10 +251,16 @@ export const STATUS_LABELS: Record<PaymentStatus, string> = {
  */
 export const MAX_MONTH_START_DAY = 28
 
-let activeMonthStartDay = 1
+/**
+ * Jour de paie par défaut : le 26. Modifiable dans les Réglages (le 1er
+ * rétablit les mois civils).
+ */
+export const DEFAULT_MONTH_START_DAY = 26
+
+let activeMonthStartDay = DEFAULT_MONTH_START_DAY
 
 export function clampMonthStartDay(day: number | undefined | null): number {
-  if (typeof day !== 'number' || !Number.isFinite(day)) return 1
+  if (typeof day !== 'number' || !Number.isFinite(day)) return DEFAULT_MONTH_START_DAY
   return Math.min(MAX_MONTH_START_DAY, Math.max(1, Math.round(day)))
 }
 
