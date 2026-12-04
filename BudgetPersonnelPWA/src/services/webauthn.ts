@@ -94,6 +94,13 @@ export const webauthnService = {
       if (!credential) return false
       const response = credential.response as AuthenticatorAttestationResponse
 
+      // La clé n'est créée qu'après Face ID / code de l'iPhone : le drapeau
+      // « utilisateur vérifié » (bit 2 des drapeaux) doit en témoigner. C'est
+      // ce qui permet aussi d'utiliser l'enrôlement comme preuve d'identité
+      // pour réinitialiser un code oublié.
+      const authData = response.getAuthenticatorData?.()
+      if (authData && (new Uint8Array(authData)[32] & 0x04) === 0) return false
+
       // `getPublicKey()` renvoie directement du SPKI : cela évite d'embarquer
       // un décodeur CBOR pour lire l'objet d'attestation.
       const spki = response.getPublicKey?.()
@@ -175,6 +182,22 @@ export const webauthnService = {
     } catch {
       return false
     }
+  },
+
+  /**
+   * Prouve que la personne devant l'écran sait déverrouiller l'appareil
+   * (Face ID, Touch ID ou code de l'iPhone) — c'est ce qui autorise à
+   * redéfinir un code oublié.
+   *
+   * Avec la biométrie déjà enrôlée, une signature vérifiée suffit. Sinon (ou
+   * si la clé a disparu du trousseau), on en crée une : iOS exige pour cela
+   * la même vérification. La clé créée reste enregistrée, ce qui permet
+   * d'activer ensuite Face ID dans les Réglages sans repasser par là.
+   */
+  async verifyDeviceOwner(): Promise<boolean> {
+    if (!isWebAuthnSupported()) return false
+    if ((await webauthnService.isEnrolled()) && (await webauthnService.authenticate())) return true
+    return webauthnService.enroll()
   },
 
   async clear(): Promise<void> {

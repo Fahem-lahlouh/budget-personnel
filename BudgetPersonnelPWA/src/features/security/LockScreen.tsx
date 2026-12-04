@@ -4,6 +4,7 @@ import { useData } from '@/app/DataContext'
 import { Icon } from '@/design-system/Icon'
 import { haptic } from '@/utils/haptics'
 import { PinDots, PinPad } from './PinPad'
+import { ForgotPinLink, PinReset } from './PinReset'
 import './LockScreen.css'
 
 /**
@@ -19,6 +20,7 @@ export function LockScreen() {
   const [entry, setEntry] = useState('')
   const [error, setError] = useState(false)
   const [remaining, setRemaining] = useState(0)
+  const [resetting, setResetting] = useState(false)
 
   // Compte à rebours de la temporisation après échecs répétés.
   useEffect(() => {
@@ -67,13 +69,14 @@ export function LockScreen() {
 
   // Saisie au clavier physique, pour l'usage sur ordinateur.
   useEffect(() => {
+    if (resetting) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (/^\d$/.test(event.key)) append(event.key)
       else if (event.key === 'Backspace') setEntry((current) => current.slice(0, -1))
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [append])
+  }, [append, resetting])
 
   // La biométrie est proposée d'emblée : c'est le chemin le plus rapide.
   useEffect(() => {
@@ -83,6 +86,22 @@ export function LockScreen() {
     // Au montage uniquement : relancer Face ID à chaque rendu serait pénible.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  if (resetting) {
+    return (
+      <div className="lock-screen">
+        <PinReset
+          pinLength={pinLength}
+          onCancel={() => setResetting(false)}
+          onDone={(newPin) => {
+            setResetting(false)
+            // Le nouveau code ouvre l'app comme une saisie normale.
+            void lock.submitPin(newPin)
+          }}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="lock-screen">
@@ -113,6 +132,8 @@ export function LockScreen() {
               : undefined
           }
         />
+
+        <ForgotPinLink onClick={() => setResetting(true)} />
       </div>
     </div>
   )

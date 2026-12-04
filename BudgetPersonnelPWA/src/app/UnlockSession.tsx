@@ -11,6 +11,7 @@ import {
 import { pinService } from '@/services/crypto'
 import { haptic } from '@/utils/haptics'
 import { PinDots, PinPad } from '@/features/security/PinPad'
+import { ForgotPinLink, PinReset } from '@/features/security/PinReset'
 import { UNLOCK_DURATION_MS, type AppSettings, type PrivacyKey } from '@/models/types'
 import '@/features/security/LockScreen.css'
 
@@ -211,6 +212,7 @@ function PinPromptSheet({
   const [, setAttempts] = useState(0)
   const [lockedOutUntil, setLockedOutUntil] = useState(0)
   const [remaining, setRemaining] = useState(0)
+  const [resetting, setResetting] = useState(false)
 
   const isLockedOut = lockedOutUntil > Date.now()
 
@@ -260,6 +262,7 @@ function PinPromptSheet({
   )
 
   useEffect(() => {
+    if (resetting) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onResult(false)
       else if (/^\d$/.test(event.key)) append(event.key)
@@ -267,7 +270,21 @@ function PinPromptSheet({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [append, onResult])
+  }, [append, onResult, resetting])
+
+  if (resetting) {
+    return (
+      <div className="lock-screen" style={{ zIndex: 500 }}>
+        <PinReset
+          pinLength={pinLength}
+          onCancel={() => setResetting(false)}
+          // Avoir prouvé son identité et choisi un nouveau code vaut saisie
+          // du code : la demande en cours est accordée.
+          onDone={() => onResult(true)}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="lock-screen" style={{ zIndex: 500 }}>
@@ -303,6 +320,7 @@ function PinPromptSheet({
           onDigit={append}
           onDelete={() => setEntry((current) => current.slice(0, -1))}
         />
+        <ForgotPinLink onClick={() => setResetting(true)} />
       </div>
     </div>
   )

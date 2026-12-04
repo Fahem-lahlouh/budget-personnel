@@ -59,3 +59,18 @@
     opacity: 0;
   }
 }
+
+.lock-screen__forgot {
+  margin-top: -12px;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.lock-screen__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
