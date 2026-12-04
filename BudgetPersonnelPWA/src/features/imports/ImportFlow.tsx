@@ -27,7 +27,8 @@ import { buildExistingFingerprints, isDuplicateFingerprint } from '@/services/oc
 import { proposeCategorization } from '@/services/ocr/categorizationEngine'
 import type { ConfidenceLevel, ImportedTransaction, ImportSession } from '@/models/import'
 import type { TransactionKind } from '@/models/import'
-import { money } from '@/services/format'
+import { money, monthName } from '@/services/format'
+import { makeMonthKey, parseMonthKey } from '@/models/types'
 import type { ExpenseType } from '@/models/types'
 import './ImportFlow.css'
 
@@ -329,64 +330,83 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
     let addedCount = 0
     let totalAmountAdded = 0
     const sessionId = newTempId()
+    const addedMonths: string[] = []
+    // Deux achats chez un même nouveau commerce ne doivent créer qu'une enseigne.
+    const createdMerchants = new Map<string, string>()
 
-    for (const row of rows) {
-      if (row.decision !== 'valider') {
-        importedRows.push(toImportedTransaction(row, sessionId, row.isDuplicate ? 'doublon' : 'ignoree', null))
-        continue
-      }
-
-      let merchantId = row.merchantId
-      if (!merchantId && row.suggestedMerchantName) {
-        const created = await merchantRepository.create(row.suggestedMerchantName)
-        merchantId = created.id
-      }
-
-      const expense = await expenseRepository.create({
-        date: row.date!,
-        categoryId: row.categoryId!,
-        merchantId: merchantId ?? '',
-        description: row.label,
-        amount: row.amount!,
-        type: 'variable' as ExpenseType,
-        plannedAmount: null,
-        status: 'paye',
-        note: '',
-        confidential: false,
-        recurringId: null,
-      })
-      addedCount += 1
-      totalAmountAdded += row.amount!
-
-      if (row.memorize) {
-        const normalized = normalizeMerchantLabel(row.label)
-        if (merchantId) await merchantAliasRepository.learn(normalized, merchantId)
-        if (row.categoryId) {
-          await categorizationRuleRepository.learn(normalized, row.categoryId, merchantId)
+    try {
+      for (const row of rows) {
+        if (row.decision !== 'valider') {
+          importedRows.push(toImportedTransaction(row, sessionId, row.isDuplicate ? 'doublon' : 'ignoree', null))
+          continue
         }
+
+        let merchantId = row.merchantId
+        if (!merchantId && row.suggestedMerchantName) {
+          const key = row.suggestedMerchantName.toLowerCase()
+          merchantId = createdMerchants.get(key) ?? (await merchantRepository.create(row.suggestedMerchantName)).id
+          createdMerchants.set(key, merchantId)
+        }
+
+        const expense = await expenseRepository.create({
+          date: row.date!,
+          categoryId: row.categoryId!,
+          merchantId: merchantId ?? '',
+          description: row.label,
+          amount: row.amount!,
+          type: 'variable' as ExpenseType,
+          plannedAmount: null,
+          status: 'paye',
+          note: '',
+          confidential: false,
+          recurringId: null,
+        })
+        addedCount += 1
+        totalAmountAdded += row.amount!
+        addedMonths.push(expense.monthKey)
+
+        if (row.memorize) {
+          const normalized = normalizeMerchantLabel(row.label)
+          if (merchantId) await merchantAliasRepository.learn(normalized, merchantId)
+          if (row.categoryId) {
+            await categorizationRuleRepository.learn(normalized, row.categoryId, merchantId)
+          }
+        }
+
+        importedRows.push(toImportedTransaction(row, sessionId, 'validee', expense.id))
       }
 
-      importedRows.push(toImportedTransaction(row, sessionId, 'validee', expense.id))
+      const session: Omit<ImportSession, 'id'> = {
+        createdAt: new Date().toISOString(),
+        sourceLabel,
+        imageRetained: false,
+        detectedCount: rows.length,
+        addedCount,
+        ignoredCount: rows.filter((r) => r.decision === 'ignorer' && !r.isDuplicate).length,
+        duplicateCount: rows.filter((r) => r.isDuplicate).length,
+        totalAmountAdded,
+        status: 'terminee',
+      }
+      const created = await importSessionRepository.create(session)
+      await importedTransactionRepository.bulkCreate(
+        importedRows.map((row) => ({ ...row, sessionId: created.id })),
+      )
+    } catch (error) {
+      // Ne jamais laisser l'écran figé sur « Import en cours… » : on dit ce
+      // qui s'est passé, et ce qui a déjà été enregistré le reste.
+      await data.refresh()
+      setStep('review')
+      notify(
+        `L’import s’est interrompu${addedCount > 0 ? ` après ${addedCount} dépense${addedCount > 1 ? 's' : ''}` : ''} : ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        'error',
+      )
+      return
     }
-
-    const session: Omit<ImportSession, 'id'> = {
-      createdAt: new Date().toISOString(),
-      sourceLabel,
-      imageRetained: false,
-      detectedCount: rows.length,
-      addedCount,
-      ignoredCount: rows.filter((r) => r.decision === 'ignorer' && !r.isDuplicate).length,
-      duplicateCount: rows.filter((r) => r.isDuplicate).length,
-      totalAmountAdded,
-      status: 'terminee',
-    }
-    const created = await importSessionRepository.create(session)
-    await importedTransactionRepository.bulkCreate(
-      importedRows.map((row) => ({ ...row, sessionId: created.id })),
-    )
 
     await data.refresh()
-    notify(addedCount > 0 ? `${addedCount} dépense${addedCount > 1 ? 's' : ''} importée${addedCount > 1 ? 's' : ''}` : 'Import terminé, aucune dépense ajoutée')
+    notify(importSummary(addedMonths, makeMonthKey(data.year, data.month)), addedCount > 0 ? 'success' : 'neutral')
     close()
   }
 
@@ -570,6 +590,24 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
       ) : null}
     </Sheet>
   )
+}
+
+/**
+ * « 6 dépenses importées », complété du mois où elles sont rangées quand ce
+ * n'est pas celui affiché — sans quoi on les cherche en vain dans la liste.
+ */
+function importSummary(monthKeys: string[], displayedKey: string): string {
+  const count = monthKeys.length
+  if (count === 0) return 'Import terminé, aucune dépense ajoutée'
+  const head = `${count} dépense${count > 1 ? 's' : ''} importée${count > 1 ? 's' : ''}`
+  if (monthKeys.every((key) => key === displayedKey)) return head
+
+  const perMonth = new Map<string, number>()
+  for (const key of monthKeys) perMonth.set(key, (perMonth.get(key) ?? 0) + 1)
+  const parts = [...perMonth.entries()]
+    .sort(([a], [b]) => (a < b ? 1 : -1))
+    .map(([key, n]) => `${n} en ${monthName(parseMonthKey(key).month).toLowerCase()}`)
+  return `${head} : ${parts.join(', ')}`
 }
 
 function toImportedTransaction(

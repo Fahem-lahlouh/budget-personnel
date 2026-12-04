@@ -1,6 +1,7 @@
 import { Sheet } from '@/components/Sheet'
 import { Icon } from '@/design-system/Icon'
 import './Settings.css'
+import { buildLabel } from '@/utils/buildInfo'
 
 const BLOCKS = [
   {
@@ -46,7 +47,7 @@ export function AboutSheet({ open, onClose }: { open: boolean; onClose: () => vo
           </span>
           <div>
             <div className="about__name">Budget Personnel</div>
-            <div className="about__version">Version 1.0 · application web installable</div>
+            <div className="about__version">Version du {buildLabel()} · application web installable</div>
           </div>
         </div>
 

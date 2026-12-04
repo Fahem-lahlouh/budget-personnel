@@ -376,12 +376,18 @@ export const importedTransactionRepository = {
     await db.importedTransactions.update(id, patch)
   },
 
-  /** Empreintes déjà connues, tous imports confondus, pour la détection de doublons. */
+  /**
+   * Empreintes des opérations déjà importées **et toujours présentes** : une
+   * dépense importée puis supprimée ne doit pas empêcher de la réimporter —
+   * sans quoi elle reviendrait marquée « doublon » et décochée, sans rien qui
+   * explique pourquoi elle ne s'enregistre pas.
+   */
   async allFingerprints(): Promise<Set<string>> {
     const rows = await db.importedTransactions
-      .filter((row) => row.status === 'validee')
+      .filter((row) => row.status === 'validee' && row.createdExpenseId !== null)
       .toArray()
-    return new Set(rows.map((row) => row.fingerprint))
+    const stillThere = await db.expenses.bulkGet(rows.map((row) => row.createdExpenseId!))
+    return new Set(rows.filter((_, index) => stillThere[index] !== undefined).map((row) => row.fingerprint))
   },
 }
 

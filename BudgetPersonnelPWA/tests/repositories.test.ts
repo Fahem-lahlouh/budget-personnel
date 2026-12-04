@@ -4,6 +4,7 @@ import {
   bootstrap,
   categoryRepository,
   expenseRepository,
+  importedTransactionRepository,
   installDemoData,
   merchantRepository,
   monthBudgetRepository,
@@ -24,6 +25,7 @@ async function reset() {
     db.monthBudgets.clear(),
     db.settings.clear(),
     db.credentials.clear(),
+    db.importedTransactions.clear(),
   ])
 }
 
@@ -351,5 +353,54 @@ describe('schéma', () => {
     const indexes = fresh.expenses.schema.indexes.map((index) => index.name)
     expect(indexes).toContain('monthKey')
     fresh.close()
+  })
+})
+
+describe('importedTransactionRepository — doublons', () => {
+  async function importOne(fingerprint: string) {
+    const expense = await expenseRepository.create({
+      date: '2026-11-28',
+      categoryId: 'cat-courses',
+      merchantId: '',
+      description: 'Auchan',
+      amount: 18.46,
+      type: 'variable',
+      plannedAmount: null,
+      status: 'paye',
+      note: '',
+      confidential: false,
+      recurringId: null,
+    })
+    await importedTransactionRepository.bulkCreate([
+      {
+        id: `imp-${fingerprint}`,
+        sessionId: 'session-1',
+        rawLine: 'Auchan 18,46 €',
+        date: '2026-11-28',
+        label: 'Auchan',
+        amount: 18.46,
+        kind: 'depense',
+        categoryId: 'cat-courses',
+        merchantId: null,
+        suggestedMerchantName: null,
+        confidence: { date: 'haute', amount: 'haute', merchant: 'haute', category: 'haute' },
+        status: 'validee',
+        fingerprint,
+        duplicateOfExpenseId: null,
+        createdExpenseId: expense.id,
+      },
+    ])
+    return expense
+  }
+
+  it('reconnaît une opération déjà importée', async () => {
+    await importOne('2026-11-28|18.46|AUCHAN')
+    expect(await importedTransactionRepository.allFingerprints()).toEqual(new Set(['2026-11-28|18.46|AUCHAN']))
+  })
+
+  it('laisse réimporter une dépense importée puis supprimée', async () => {
+    const expense = await importOne('2026-11-28|18.46|AUCHAN')
+    await expenseRepository.remove(expense.id)
+    expect(await importedTransactionRepository.allFingerprints()).toEqual(new Set())
   })
 })

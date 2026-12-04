@@ -5,11 +5,21 @@ import { Icon } from '@/design-system/Icon'
 import './UpdatePrompt.css'
 
 /**
- * Bandeau de mise à jour.
+ * Une feuille ou une confirmation ouverte : une saisie est peut-être en
+ * cours, recharger maintenant la ferait perdre.
+ */
+function isBusy(): boolean {
+  return document.querySelector('.sheet, .confirm-overlay') !== null
+}
+
+/**
+ * Mise à jour de l'app.
  *
- * `registerType: 'prompt'` : le nouveau service worker attend. L'app **ne se
- * recharge jamais toute seule** — vous pourriez être en train de saisir une
- * dépense. C'est un geste explicite qui active la nouvelle version.
+ * Une nouvelle version s'applique **d'elle-même** dès que rien n'est en cours
+ * de saisie : attendre un geste explicite laissait le téléphone sur une
+ * ancienne version des jours durant — fermer Safari ne suffit pas à activer
+ * un service worker en attente. Si une feuille est ouverte, le bandeau
+ * s'affiche et la mise à jour attend qu'elle se ferme.
  */
 export function UpdatePrompt() {
   const {
@@ -25,8 +35,23 @@ export function UpdatePrompt() {
         if (document.visibilityState === 'visible') void registration.update()
       }
       document.addEventListener('visibilitychange', check)
+      void registration.update()
     },
   })
+
+  useEffect(() => {
+    if (!needRefresh) return
+    const apply = () => {
+      if (isBusy()) return false
+      void updateServiceWorker(true)
+      return true
+    }
+    if (apply()) return
+    const id = window.setInterval(() => {
+      if (apply()) window.clearInterval(id)
+    }, 2000)
+    return () => window.clearInterval(id)
+  }, [needRefresh, updateServiceWorker])
 
   const [dismissedOffline, setDismissedOffline] = useState(false)
 

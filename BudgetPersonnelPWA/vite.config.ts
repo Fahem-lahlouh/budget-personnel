@@ -12,14 +12,19 @@ const base = process.env.VITE_BASE ?? '/budget-personnel/'
 
 export default defineConfig({
   base,
+  // Date de construction, affichée dans les Réglages : savoir quelle version
+  // tourne sur le téléphone, sans deviner.
+  define: {
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   plugins: [
     react(),
     VitePWA({
-      // « prompt » et non « autoUpdate » : on ne recharge jamais l'app dans le
-      // dos de l'utilisateur, il pourrait être en train de saisir une dépense.
+      // « prompt » et non « autoUpdate » : la mise à jour est appliquée par
+      // `UpdatePrompt`, qui attend que rien ne soit en cours de saisie.
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {

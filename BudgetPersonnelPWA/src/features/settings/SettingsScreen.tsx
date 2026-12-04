@@ -38,6 +38,7 @@ import { PinSetupSheet } from '@/features/security/PinSetupSheet'
 import { ListEditorSheet } from './ListEditorSheet'
 import { RecurringSheet } from '@/features/recurring/RecurringSheet'
 import { AboutSheet } from './AboutSheet'
+import { buildLabel } from '@/utils/buildInfo'
 import { PrivacyFieldsSheet } from './PrivacyFieldsSheet'
 import { ImportHistorySheet } from '@/features/imports/ImportHistorySheet'
 import './Settings.css'
@@ -604,6 +605,10 @@ export function SettingsScreen() {
             </li>
           </ul>
         </Card>
+
+        <p className="settings__note" style={{ textAlign: 'center' }}>
+          Version du {buildLabel()}
+        </p>
       </div>
 
       {/* Feuilles */}
