@@ -7,7 +7,7 @@ import type {
   MonthBudget,
   RecurringExpense,
 } from '@/models/types'
-import { makeMonthKey, monthKeyOf } from '@/models/types'
+import { clampMonthStartDay, makeMonthKey, monthKeyOf, setMonthStartDay } from '@/models/types'
 import {
   SEED_CATEGORIES,
   SEED_MERCHANTS,
@@ -73,10 +73,11 @@ export const expenseRepository = {
     input: Omit<Expense, 'id' | 'monthKey' | 'createdAt' | 'updatedAt'>,
   ): Promise<Expense> {
     const now = new Date().toISOString()
+    const { monthStartDay } = await settingsRepository.get()
     const expense: Expense = {
       ...input,
       id: newId('exp'),
-      monthKey: monthKeyOf(input.date),
+      monthKey: monthKeyOf(input.date, monthStartDay),
       createdAt: now,
       updatedAt: now,
     }
@@ -88,7 +89,7 @@ export const expenseRepository = {
     const next: Partial<Expense> = { ...patch, updatedAt: new Date().toISOString() }
     // La clé de mois est dérivée de la date : la recalculer ici évite qu'une
     // dépense déplacée d'un mois à l'autre reste indexée sur l'ancien.
-    if (patch.date) next.monthKey = monthKeyOf(patch.date)
+    if (patch.date) next.monthKey = monthKeyOf(patch.date, (await settingsRepository.get()).monthStartDay)
     await db.expenses.update(id, next)
   },
 
@@ -288,17 +289,27 @@ export const monthBudgetRepository = {
 
 // MARK: - Réglages
 
+/** Recalcule le mois budgétaire de chaque dépense d'après sa date. */
+export async function reindexExpenseMonths(monthStartDay: number): Promise<void> {
+  await db.expenses.toCollection().modify((expense) => {
+    expense.monthKey = monthKeyOf(expense.date, monthStartDay)
+  })
+}
+
 export const settingsRepository = {
   async get(): Promise<AppSettings> {
     const existing = await db.settings.get('settings')
     if (!existing) {
       const created = defaultSettings()
       await db.settings.put(created)
+      setMonthStartDay(created.monthStartDay)
       return created
     }
     // Complète les champs ajoutés depuis l'écriture de cet enregistrement,
     // pour un navigateur qui a déjà une base créée par une version antérieure.
-    return normalizeSettings(existing)
+    const settings = normalizeSettings(existing)
+    setMonthStartDay(settings.monthStartDay)
+    return settings
   },
 
   async update(patch: Partial<Omit<AppSettings, 'id'>>): Promise<AppSettings> {
@@ -307,8 +318,21 @@ export const settingsRepository = {
       ...current,
       ...patch,
       protectedFields: { ...current.protectedFields, ...patch.protectedFields },
+      monthStartDay: clampMonthStartDay(patch.monthStartDay ?? current.monthStartDay),
     }
-    await db.settings.put(next)
+
+    if (next.monthStartDay === current.monthStartDay) {
+      await db.settings.put(next)
+    } else {
+      // Changer le jour de début redécoupe tous les mois : chaque dépense
+      // est reclassée dans la même transaction, pour qu'aucune ne reste
+      // indexée sur un découpage qui n'existe plus.
+      await db.transaction('rw', [db.settings, db.expenses], async () => {
+        await db.settings.put(next)
+        await reindexExpenseMonths(next.monthStartDay)
+      })
+    }
+    setMonthStartDay(next.monthStartDay)
     return next
   },
 }

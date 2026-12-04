@@ -18,6 +18,9 @@ import {
   type Expense,
   type ExpenseType,
   type PaymentStatus,
+  budgetPeriod,
+  dueDateOf,
+  isCurrentBudgetMonth,
 } from '@/models/types'
 import { haptic } from '@/utils/haptics'
 import './ExpenseEditor.css'
@@ -145,13 +148,14 @@ export function ExpenseEditor({ open, mode, onClose }: ExpenseEditorProps) {
     if (mode.kind === 'createFromRecurring') {
       const item = data.recurring.find((row) => row.id === mode.recurringId)
       if (item) {
-        const day = String(Math.min(item.dayOfMonth, 28)).padStart(2, '0')
         apply({
           amount: item.plannedAmount,
           categoryId: item.categoryId,
           merchantId: item.merchantId,
           description: item.description,
-          date: `${data.year}-${String(data.month).padStart(2, '0')}-${day}`,
+          // Échéance dans le mois budgétaire affiché (le 28 de « Décembre »
+          // payé le 26 tombe le 28 novembre).
+          date: dueDateOf(item, data.year, data.month),
           type: item.type,
           status: 'paye',
           plannedAmount: item.plannedAmount,
@@ -164,10 +168,9 @@ export function ExpenseEditor({ open, mode, onClose }: ExpenseEditorProps) {
       return
     }
 
-    // Création simple : tout à zéro, date du jour (ou 1er du mois affiché).
-    const today = new Date()
-    const isCurrentMonth =
-      today.getFullYear() === data.year && today.getMonth() + 1 === data.month
+    // Création simple : tout à zéro, date du jour (ou premier jour du mois
+    // budgétaire affiché).
+    const isCurrentMonth = isCurrentBudgetMonth(data.year, data.month)
     apply({
       amount: 0,
       categoryId: '',
@@ -175,7 +178,7 @@ export function ExpenseEditor({ open, mode, onClose }: ExpenseEditorProps) {
       description: '',
       date:
         mode.date ??
-        (isCurrentMonth ? todayISO() : `${data.year}-${String(data.month).padStart(2, '0')}-01`),
+        (isCurrentMonth ? todayISO() : budgetPeriod(data.year, data.month).start),
       type: 'variable',
       status: 'paye',
       plannedAmount: null,

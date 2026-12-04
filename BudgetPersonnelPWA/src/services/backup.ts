@@ -1,6 +1,6 @@
 import { db } from '@/repositories/db'
-import { installListsIfNeeded } from '@/repositories'
-import { SCHEMA_VERSION } from '@/models/types'
+import { installListsIfNeeded, reindexExpenseMonths } from '@/repositories'
+import { SCHEMA_VERSION, clampMonthStartDay, setMonthStartDay } from '@/models/types'
 import type { Receipt } from '@/models/receipt'
 import type {
   AppSettings,
@@ -255,6 +255,14 @@ export async function restoreBackup(backup: BackupFile): Promise<void> {
         biometricsEnabled: current?.biometricsEnabled ?? false,
         demoSeeded: true,
       } as AppSettings)
+
+      // Le mois de chaque dépense découle de sa date et du jour de début :
+      // on le recalcule plutôt que de faire confiance au fichier, qui peut
+      // venir d'une version qui ne connaissait pas ce réglage.
+      const restored = await db.settings.get('settings')
+      const startDay = clampMonthStartDay(restored?.monthStartDay)
+      await reindexExpenseMonths(startDay)
+      setMonthStartDay(startDay)
     },
   )
 

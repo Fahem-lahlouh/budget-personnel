@@ -13,7 +13,7 @@ import { categoryColor } from '@/design-system/colors'
 import { useSwipe } from '@/hooks/useSwipe'
 import { adviceFor, recurringStatuses, summarizeMonth } from '@/services/budgetEngine'
 import { money, monthName, plural } from '@/services/format'
-import { PRIVACY_KEYS } from '@/models/types'
+import { PRIVACY_KEYS, isCurrentBudgetMonth } from '@/models/types'
 import { MonthBudgetSheet } from './MonthBudgetSheet'
 import { RecurringReminder } from './RecurringReminder'
 import { BackupReminder } from './BackupReminder'
@@ -74,8 +74,7 @@ export function DashboardScreen({
     lock.locked || session.isAnyMasked(['salary', 'remaining', 'totalSpent', 'realSavings'], data.settings)
 
   const today = new Date()
-  const isCurrentMonth =
-    today.getFullYear() === data.year && today.getMonth() + 1 === data.month
+  const isCurrentMonth = isCurrentBudgetMonth(data.year, data.month, today)
 
   return (
     <div className="screen" {...swipe}>

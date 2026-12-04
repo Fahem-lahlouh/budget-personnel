@@ -198,6 +198,12 @@ export interface AppSettings {
   lastBackupAt: string | null
   /** Le jeu de démonstration a déjà été installé (ne pas le réinjecter). */
   demoSeeded: boolean
+  /**
+   * Jour où commence le mois budgétaire, de 1 à 28 — celui où tombe le
+   * salaire. 1 : mois civil. 26 : « Décembre » va du 26 novembre au
+   * 25 décembre. Voir `monthKeyOf`.
+   */
+  monthStartDay: number
 }
 
 /** Paramètres de vérification du code PIN, stockés sans jamais le code lui-même. */
@@ -234,12 +240,92 @@ export const STATUS_LABELS: Record<PaymentStatus, string> = {
   aPayer: 'À payer',
 }
 
-// MARK: - Utilitaires de date
+// MARK: - Mois budgétaire
 
-/** `2026-09-05` → `2026-09` */
-export function monthKeyOf(isoDate: string): string {
-  return isoDate.slice(0, 7)
+/**
+ * Le mois budgétaire suit le salaire, pas le calendrier : payé le 26, on vit
+ * du 26 au 25. Un mois est nommé d'après celui où il se **termine** — avec un
+ * début au 26, « Décembre 2026 » couvre du 26 novembre au 25 décembre.
+ *
+ * Borné à 28 pour que chaque mois ait bien ce jour-là.
+ */
+export const MAX_MONTH_START_DAY = 28
+
+let activeMonthStartDay = 1
+
+export function clampMonthStartDay(day: number | undefined | null): number {
+  if (typeof day !== 'number' || !Number.isFinite(day)) return 1
+  return Math.min(MAX_MONTH_START_DAY, Math.max(1, Math.round(day)))
 }
+
+/**
+ * Réglage en vigueur, tenu à jour par `settingsRepository` à chaque lecture
+ * ou écriture des réglages : il sert de valeur par défaut à tous les calculs
+ * de mois ci-dessous, sans avoir à le faire descendre dans chaque écran.
+ */
+export function setMonthStartDay(day: number): void {
+  activeMonthStartDay = clampMonthStartDay(day)
+}
+
+export function getMonthStartDay(): number {
+  return activeMonthStartDay
+}
+
+/**
+ * Mois budgétaire d'une date : `2026-09-05` → `2026-09`. Avec un début au 26,
+ * `2026-11-26` → `2026-12` : à partir du jour de paie, on est dans le mois
+ * suivant.
+ */
+export function monthKeyOf(isoDate: string, startDay: number = activeMonthStartDay): string {
+  const calendarKey = isoDate.slice(0, 7)
+  const day = Number.parseInt(isoDate.slice(8, 10), 10)
+  if (startDay <= 1 || !(day >= startDay)) return calendarKey
+  const { year, month } = parseMonthKey(calendarKey)
+  const next = shiftMonth(year, month, 1)
+  return makeMonthKey(next.year, next.month)
+}
+
+/** Mois budgétaire en cours à une date donnée (aujourd'hui par défaut). */
+export function budgetMonthOf(
+  reference: Date = new Date(),
+  startDay: number = activeMonthStartDay,
+): { year: number; month: number } {
+  return parseMonthKey(monthKeyOf(toISODate(reference), startDay))
+}
+
+export function isCurrentBudgetMonth(
+  year: number,
+  month: number,
+  reference: Date = new Date(),
+  startDay: number = activeMonthStartDay,
+): boolean {
+  const current = budgetMonthOf(reference, startDay)
+  return current.year === year && current.month === month
+}
+
+/** Premier et dernier jour (inclus) d'un mois budgétaire, et sa durée. */
+export function budgetPeriod(
+  year: number,
+  month: number,
+  startDay: number = activeMonthStartDay,
+): { start: string; end: string; days: number } {
+  let startDate: Date
+  let endDate: Date
+  if (startDay <= 1) {
+    startDate = new Date(year, month - 1, 1)
+    endDate = new Date(year, month, 0)
+  } else {
+    startDate = new Date(year, month - 2, startDay)
+    endDate = new Date(year, month - 1, startDay - 1)
+  }
+  return {
+    start: toISODate(startDate),
+    end: toISODate(endDate),
+    days: Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1,
+  }
+}
+
+// MARK: - Utilitaires de date
 
 export function makeMonthKey(year: number, month: number): string {
   return `${year}-${String(month).padStart(2, '0')}`
@@ -284,12 +370,20 @@ export function shiftMonth(
   return { year: Math.floor(index / 12), month: (index % 12) + 1 }
 }
 
-/** Échéance d'une récurrente dans un mois, ramenée au dernier jour si besoin. */
+/**
+ * Échéance d'une récurrente dans un mois budgétaire, ramenée au dernier jour
+ * du mois civil si besoin. Avec un début au 26, un loyer du 28 de
+ * « Décembre » tombe le 28 novembre : c'est ce jour-là qu'il est dans la
+ * période.
+ */
 export function dueDateOf(
   recurring: Pick<RecurringExpense, 'dayOfMonth'>,
   year: number,
   month: number,
+  startDay: number = activeMonthStartDay,
 ): string {
-  const day = Math.min(Math.max(recurring.dayOfMonth, 1), daysInMonth(year, month))
-  return `${makeMonthKey(year, month)}-${String(day).padStart(2, '0')}`
+  const wanted = Math.max(recurring.dayOfMonth, 1)
+  const target = startDay > 1 && wanted >= startDay ? shiftMonth(year, month, -1) : { year, month }
+  const day = Math.min(wanted, daysInMonth(target.year, target.month))
+  return `${makeMonthKey(target.year, target.month)}-${String(day).padStart(2, '0')}`
 }

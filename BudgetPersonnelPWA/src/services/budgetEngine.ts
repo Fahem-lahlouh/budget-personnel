@@ -5,7 +5,14 @@ import type {
   PaymentStatus,
   RecurringExpense,
 } from '@/models/types'
-import { OTHERS_ID, dueDateOf, makeMonthKey } from '@/models/types'
+import {
+  OTHERS_ID,
+  budgetPeriod,
+  dueDateOf,
+  getMonthStartDay,
+  isCurrentBudgetMonth,
+  makeMonthKey,
+} from '@/models/types'
 
 /**
  * Moteur de calcul du budget.
@@ -528,21 +535,27 @@ export function adviceFor(summary: MonthSummary, today: Date = new Date()): Advi
 /**
  * Projection de fin de mois au rythme actuel.
  *
- * Renvoie `null` hors du mois en cours, ou avant le 5 du mois : trois jours de
- * données extrapolés sur trente donneraient un chiffre absurde.
+ * Renvoie `null` hors du mois en cours, ou avant le 5e jour du mois
+ * budgétaire : trois jours de données extrapolés sur trente donneraient un
+ * chiffre absurde.
  */
 export function paceProjection(
   summary: MonthSummary,
   today: Date = new Date(),
+  startDay: number = getMonthStartDay(),
 ): { elapsed: number; length: number; projected: number } | null {
-  const isCurrentMonth =
-    today.getFullYear() === summary.year && today.getMonth() + 1 === summary.month
-  if (!isCurrentMonth) return null
+  if (!isCurrentBudgetMonth(summary.year, summary.month, today, startDay)) return null
 
-  const elapsed = today.getDate()
+  // Jours écoulés depuis le début du mois budgétaire (le 26 novembre pour
+  // « Décembre » payé le 26), et non depuis le 1er du mois civil.
+  const period = budgetPeriod(summary.year, summary.month, startDay)
+  const [startYear, startMonth, startDate] = period.start.split('-').map(Number)
+  const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const elapsed =
+    Math.round((dayStart.getTime() - new Date(startYear, startMonth - 1, startDate).getTime()) / 86_400_000) + 1
   if (elapsed < 5) return null
 
-  const length = new Date(summary.year, summary.month, 0).getDate()
+  const length = period.days
   const variable = summary.total - summary.byType.fixe
   // Seules les dépenses non fixes suivent un rythme ; les fixes sont ajoutées
   // en bloc via les récurrentes attendues.

@@ -25,8 +25,11 @@ import { storageEstimate, requestPersistentStorage } from '@/repositories/db'
 import { receiptImageRepository } from '@/repositories'
 import { bytes, plural } from '@/services/format'
 import {
+  MAX_MONTH_START_DAY,
   UNLOCK_DURATIONS,
   UNLOCK_DURATION_LABELS,
+  budgetPeriod,
+  budgetMonthOf,
   type PinLength,
   type ThemePreference,
   type UnlockDuration,
@@ -74,6 +77,21 @@ type Dialog =
   | { kind: 'import'; summary: BackupSummary; apply: () => Promise<void> }
 
 /** Écran des réglages. */
+/** Exemple concret du découpage choisi, sur le mois en cours. */
+function describeMonthStart(startDay: number): string {
+  if (startDay <= 1) {
+    return 'Chaque mois va du 1er au dernier jour du mois. Si votre salaire tombe un autre jour, choisissez ce jour-là : le mois suivra votre paie.'
+  }
+  const { year, month } = budgetMonthOf(new Date(), startDay)
+  const { start, end } = budgetPeriod(year, month, startDay)
+  const format = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number)
+    return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })
+  }
+  const name = new Date(year, month - 1, 1).toLocaleDateString('fr-FR', { month: 'long' })
+  return `Chaque mois va du ${startDay} au ${startDay - 1} du mois suivant, et porte le nom du mois où il se termine : « ${name} » couvre du ${format(start)} au ${format(end)}.`
+}
+
 function describeDialog(dialog: NonNullable<Dialog>): string {
   if (dialog.kind === 'wipe') {
     return 'Toutes vos dépenses, récurrentes et salaires seront supprimés. Exportez d’abord une sauvegarde si vous souhaitez les conserver.'
@@ -406,6 +424,37 @@ export function SettingsScreen() {
               </button>
             </li>
           </ul>
+        </Card>
+
+        {/* Mois budgétaire */}
+        <Card>
+          <div className="stack">
+            <SectionHeader title="Mois budgétaire" subtitle="Calé sur le jour de votre salaire" />
+            <div className="field">
+              <label className="field__label" htmlFor="month-start-day">
+                Le mois commence le
+              </label>
+              <select
+                id="month-start-day"
+                className="field__input"
+                value={settings.monthStartDay}
+                onChange={(event) => {
+                  const day = Number(event.target.value)
+                  void data.updateSettings({ monthStartDay: day }).then(() => {
+                    notify(day === 1 ? 'Mois civils rétablis' : `Mois du ${day} au ${day - 1}`)
+                  })
+                }}
+              >
+                <option value={1}>1er (mois civil)</option>
+                {Array.from({ length: MAX_MONTH_START_DAY - 1 }, (_, i) => i + 2).map((day) => (
+                  <option key={day} value={day}>
+                    {day}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="settings__note">{describeMonthStart(settings.monthStartDay)}</p>
+          </div>
         </Card>
 
         {/* Apparence */}

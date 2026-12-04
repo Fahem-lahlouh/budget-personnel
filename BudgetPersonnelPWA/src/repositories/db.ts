@@ -9,7 +9,7 @@ import type {
   RecurringExpense,
   WebAuthnRecord,
 } from '@/models/types'
-import { DEFAULT_PROTECTED_FIELDS, SCHEMA_VERSION } from '@/models/types'
+import { DEFAULT_PROTECTED_FIELDS, SCHEMA_VERSION, clampMonthStartDay } from '@/models/types'
 import type {
   CategorizationRule,
   ImportSession,
@@ -101,6 +101,7 @@ export function defaultSettings(): AppSettings {
     keepReceiptImages: true,
     lastBackupAt: null,
     demoSeeded: false,
+    monthStartDay: 1,
   }
 }
 
@@ -116,6 +117,7 @@ export function normalizeSettings(stored: AppSettings): AppSettings {
     ...fallback,
     ...stored,
     protectedFields: { ...fallback.protectedFields, ...stored.protectedFields },
+    monthStartDay: clampMonthStartDay(stored.monthStartDay),
   }
 }
 

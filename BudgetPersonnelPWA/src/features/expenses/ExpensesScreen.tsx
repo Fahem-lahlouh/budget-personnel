@@ -21,6 +21,7 @@ import {
   type Expense,
   type ExpenseType,
   type PaymentStatus,
+  isCurrentBudgetMonth,
 } from '@/models/types'
 import { haptic } from '@/utils/haptics'
 import './Expenses.css'
@@ -117,7 +118,7 @@ export function ExpensesScreen({ onAdd, onEdit }: ExpensesScreenProps) {
   }
 
   const today = new Date()
-  const isCurrentMonth = today.getFullYear() === data.year && today.getMonth() + 1 === data.month
+  const isCurrentMonth = isCurrentBudgetMonth(data.year, data.month, today)
 
   const toggleStatus = async (expense: Expense) => {
     haptic('success')

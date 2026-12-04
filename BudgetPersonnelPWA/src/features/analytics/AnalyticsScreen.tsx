@@ -11,7 +11,13 @@ import { PAYMENT_COLORS, TYPE_COLORS, categoryColor } from '@/design-system/colo
 import { useSwipe } from '@/hooks/useSwipe'
 import { summarizeMonth, summarizeYear, topWithOthers } from '@/services/budgetEngine'
 import { monthName } from '@/services/format'
-import { EXPENSE_TYPES, PAYMENT_STATUSES, STATUS_LABELS, TYPE_LABELS } from '@/models/types'
+import {
+  EXPENSE_TYPES,
+  PAYMENT_STATUSES,
+  STATUS_LABELS,
+  TYPE_LABELS,
+  isCurrentBudgetMonth,
+} from '@/models/types'
 import { YearOverview } from '@/features/year/YearOverview'
 
 type Scope = 'month' | 'year'
@@ -59,7 +65,7 @@ export function AnalyticsScreen() {
   }))
 
   const today = new Date()
-  const isCurrentMonth = today.getFullYear() === data.year && today.getMonth() + 1 === data.month
+  const isCurrentMonth = isCurrentBudgetMonth(data.year, data.month, today)
 
   return (
     <div className="screen" {...swipe}>

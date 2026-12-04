@@ -174,6 +174,7 @@ describe('restoreBackup', () => {
       keepReceiptImages: true,
       lastBackupAt: null,
       demoSeeded: true,
+      monthStartDay: 1,
     })
 
     await restoreBackup({

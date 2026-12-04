@@ -15,6 +15,7 @@ import type {
   MonthBudget,
   RecurringExpense,
 } from '@/models/types'
+import { budgetMonthOf } from '@/models/types'
 import {
   bootstrap,
   categoryRepository,
@@ -122,7 +123,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       // fonctionne quand même (les Réglages affichent l'état réel).
       void requestPersistentStorage()
       if (cancelled) return
-      await load(new Date().getFullYear())
+      // Le mois à ouvrir dépend du jour de début, connu seulement une fois
+      // les réglages lus : le 27 novembre, payé le 26, on est en « Décembre ».
+      await settingsRepository.get()
+      const current = budgetMonthOf()
+      setYear(current.year)
+      setMonth(current.month)
+      await load(current.year)
       if (!cancelled) setReady(true)
     })()
     return () => {
@@ -155,14 +162,27 @@ export function DataProvider({ children }: { children: ReactNode }) {
   )
 
   const goToToday = useCallback(() => {
-    const today = new Date()
-    setYear(today.getFullYear())
-    setMonth(today.getMonth() + 1)
+    const current = budgetMonthOf()
+    setYear(current.year)
+    setMonth(current.month)
   }, [])
 
-  const updateSettings = useCallback(async (patch: Partial<Omit<AppSettings, 'id'>>) => {
-    setSettings(await settingsRepository.update(patch))
-  }, [])
+  const updateSettings = useCallback(
+    async (patch: Partial<Omit<AppSettings, 'id'>>) => {
+      const previousStartDay = settings?.monthStartDay
+      const next = await settingsRepository.update(patch)
+      setSettings(next)
+      // Nouveau découpage : les dépenses ont changé de mois, et le mois en
+      // cours lui-même peut ne plus être le même.
+      if (next.monthStartDay !== previousStartDay) {
+        const current = budgetMonthOf()
+        setYear(current.year)
+        setMonth(current.month)
+        await load(current.year)
+      }
+    },
+    [settings?.monthStartDay, load],
+  )
 
   const categoryIndex = useMemo(
     () => new Map(categories.map((item) => [item.id, item])),
