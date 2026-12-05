@@ -52,6 +52,7 @@ function Shell() {
   const [yearOpen, setYearOpen] = useState(false)
   const [addOptionsOpen, setAddOptionsOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [applePayOpen, setApplePayOpen] = useState(false)
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [detail, setDetail] = useState<Expense | null>(null)
 
@@ -138,9 +139,14 @@ function Shell() {
             setAddOptionsOpen(false)
             setReceiptOpen(true)
           }}
+          onApplePay={() => {
+            setAddOptionsOpen(false)
+            setApplePayOpen(true)
+          }}
         />
 
         <ImportFlow open={importOpen} onClose={() => setImportOpen(false)} />
+        <ImportFlow source="applePay" open={applePayOpen} onClose={() => setApplePayOpen(false)} />
         <ReceiptFlow open={receiptOpen} onClose={() => setReceiptOpen(false)} />
 
         <ExpenseDetailSheet

@@ -297,3 +297,44 @@
 .picker-list__row:last-child {
   border-bottom: none;
 }
+
+/* Mode d'emploi de l'automatisation Apple Pay, replié par défaut. */
+.import-flow__setup {
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  color: var(--text-secondary);
+  background: var(--surface-sunken);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.import-flow__setup summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.import-flow__setup ol {
+  margin: 12px 0 8px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.import-flow__setup b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.import-flow__setup code {
+  font-size: 13px;
+  padding: 1px 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.import-flow__setup p {
+  margin: 0;
+}

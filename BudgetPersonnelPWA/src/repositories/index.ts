@@ -377,6 +377,20 @@ export const importedTransactionRepository = {
   },
 
   /**
+   * Lignes brutes déjà vues lors des imports d'une même source (le journal
+   * Apple Pay), quel qu'en ait été le sort : importées, ignorées, doublons.
+   * Une ligne par transaction enregistrée, répétitions comprises.
+   */
+  async seenRawLines(sourceLabel: string): Promise<string[]> {
+    const sessionIds = (await db.importSessions.filter((session) => session.sourceLabel === sourceLabel).toArray()).map(
+      (session) => session.id,
+    )
+    if (sessionIds.length === 0) return []
+    const rows = await db.importedTransactions.where('sessionId').anyOf(sessionIds).toArray()
+    return rows.map((row) => row.rawLine)
+  },
+
+  /**
    * Empreintes des opérations déjà importées **et toujours présentes** : une
    * dépense importée puis supprimée ne doit pas empêcher de la réimporter —
    * sans quoi elle reviendrait marquée « doublon » et décochée, sans rien qui

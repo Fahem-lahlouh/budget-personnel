@@ -19,7 +19,8 @@ import {
 } from '@/repositories'
 import { preprocessImageForOcr, ImageDecodeError } from '@/services/ocr/imagePreprocess'
 import { runOcr, OcrCancelledError, type OcrRunHandle } from '@/services/ocr/tesseractClient'
-import { parseStatementText } from '@/services/ocr/transactionParser'
+import { parseStatementText, type ParsedLine } from '@/services/ocr/transactionParser'
+import { APPLE_PAY_SOURCE, newPayments, parseApplePayLog } from '@/services/ocr/applePayLog'
 import { brandKey, normalizeMerchantLabel } from '@/services/ocr/merchantNormalizer'
 import { guessCategory, type CategoryIdea } from '@/services/ocr/categoryGuesser'
 import { computeFingerprint } from '@/services/ocr/fingerprint'
@@ -32,9 +33,16 @@ import { makeMonthKey, parseMonthKey } from '@/models/types'
 import type { ExpenseType } from '@/models/types'
 import './ImportFlow.css'
 
+/**
+ * D'où viennent les opérations : une image lue par OCR, ou le journal des
+ * paiements Apple Pay que l'iPhone tient lui-même (voir `applePayLog`).
+ */
+export type ImportSource = 'image' | 'applePay'
+
 interface ImportFlowProps {
   open: boolean
   onClose: () => void
+  source?: ImportSource
 }
 
 type Step = 'pick' | 'processing' | 'review' | 'saving' | 'error'
@@ -83,7 +91,8 @@ function canValidateRow(row: ReviewRow): boolean {
  * appris, puis un écran de validation ligne à ligne — jamais de dépense créée
  * automatiquement.
  */
-export function ImportFlow({ open, onClose }: ImportFlowProps) {
+export function ImportFlow({ open, onClose, source = 'image' }: ImportFlowProps) {
+  const applePay = source === 'applePay'
   const data = useData()
   const { notify } = useToast()
 
@@ -92,7 +101,10 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
   const [phase, setPhase] = useState<'preparing' | 'reading'>('preparing')
   const [rows, setRows] = useState<ReviewRow[]>([])
   const [sourceLabel, setSourceLabel] = useState('')
-  const [failure, setFailure] = useState<{ title: string; message: string } | null>(null)
+  const [failure, setFailure] = useState<{ title: string; message: string; calm?: boolean } | null>(null)
+  /** Journal Apple Pay : paiements déjà récupérés, et lignes illisibles. */
+  const [knownCount, setKnownCount] = useState(0)
+  const [unreadableCount, setUnreadableCount] = useState(0)
   /** Crédits (+) lus sur l'image, écartés : seules les dépenses s'importent. */
   const [creditCount, setCreditCount] = useState(0)
   const [categoryOfferOpen, setCategoryOfferOpen] = useState(false)
@@ -106,12 +118,14 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
     setRows([])
     setFailure(null)
     setCreditCount(0)
+    setKnownCount(0)
+    setUnreadableCount(0)
     setCategoryOfferOpen(false)
     ocrHandleRef.current = null
   }, [])
 
-  const fail = useCallback((title: string, message: string) => {
-    setFailure({ title, message })
+  const fail = useCallback((title: string, message: string, calm = false) => {
+    setFailure({ title, message, calm })
     setStep('error')
     ocrHandleRef.current = null
   }, [])
@@ -160,56 +174,7 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
         return
       }
 
-      const [rules, aliases, allExpenses, importedFingerprints] = await Promise.all([
-        categorizationRuleRepository.all(),
-        merchantAliasRepository.all(),
-        expenseRepository.all(),
-        importedTransactionRepository.allFingerprints(),
-      ])
-      const existingFingerprints = buildExistingFingerprints(allExpenses, data.merchantName)
-      for (const fp of importedFingerprints) existingFingerprints.add(fp)
-
-      const nextRows: ReviewRow[] = debits.map((line) => {
-        const proposal = proposeCategorization(line.label, {
-          rules,
-          aliases,
-          merchants: data.merchants,
-          expenses: allExpenses,
-        })
-        // Rien d'appris pour ce libellé : on devine d'après le type de
-        // commerce (« Restaurant », « Auchan »…), quitte à proposer une
-        // catégorie qui n'existe pas encore.
-        const guess = proposal.categoryId ? null : guessCategory(line.label, data.categories)
-        const fingerprint = computeFingerprint(line.date, line.amount, line.label)
-        const isDuplicate = isDuplicateFingerprint(fingerprint, existingFingerprints)
-        const row: ReviewRow = {
-          tempId: newTempId(),
-          rawLine: line.rawLine,
-          date: line.date,
-          label: line.label,
-          amount: line.amount,
-          kind: 'depense',
-          relativeDate: line.relativeDate,
-          categoryId: proposal.categoryId ?? guess?.categoryId ?? null,
-          newCategory: guess?.newCategory ?? null,
-          merchantId: proposal.merchantId,
-          suggestedMerchantName: proposal.merchantId ? null : proposal.suggestedMerchantName,
-          merchantConfidence: proposal.merchantConfidence,
-          categoryConfidence: guess?.categoryId ? 'moyenne' : proposal.categoryConfidence,
-          fingerprint,
-          isDuplicate,
-          decision: 'ignorer',
-          memorize: true,
-          editing: false,
-        }
-        row.decision = !isDuplicate && canValidateRow(row) ? 'valider' : 'ignorer'
-        return row
-      })
-
-      setRows(nextRows)
-      setStep('review')
-      // Des catégories à créer ? On les propose tout de suite, d'un seul « oui ».
-      if (nextRows.some((row) => !row.categoryId && row.newCategory)) setCategoryOfferOpen(true)
+      await showReview(debits)
     } catch (error) {
       if (error instanceof OcrCancelledError) {
         reset()
@@ -227,6 +192,100 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
         `Le moteur de lecture s’est interrompu : ${error instanceof Error ? error.message : String(error)}`,
       )
     }
+  }
+
+  /**
+   * Journal Apple Pay : le fichier est relu en entier à chaque fois, seuls les
+   * paiements pas encore récupérés sont proposés.
+   */
+  const onLogChosen = async (file: File) => {
+    setSourceLabel(APPLE_PAY_SOURCE)
+    setStep('processing')
+    setPhase('reading')
+    setProgress(0)
+    try {
+      const { lines, unreadable } = parseApplePayLog(await file.text())
+      setUnreadableCount(unreadable)
+      if (lines.length === 0) {
+        fail(
+          'Aucun paiement dans ce fichier',
+          unreadable > 0
+            ? `${unreadable} ligne${unreadable > 1 ? 's' : ''} sans date ou sans montant lisible. Chaque ligne doit contenir la date, le montant et le commerçant, séparés par « ; ».`
+            : 'Le fichier est vide. Les paiements Apple Pay s’y ajouteront dès que l’automatisation de l’iPhone sera en place.',
+        )
+        return
+      }
+      const fresh = newPayments(lines, await importedTransactionRepository.seenRawLines(APPLE_PAY_SOURCE))
+      setKnownCount(lines.length - fresh.length)
+      if (fresh.length === 0) {
+        fail(
+          'Aucun nouveau paiement',
+          `Les ${lines.length} paiement${lines.length > 1 ? 's' : ''} de ce fichier ${lines.length > 1 ? 'ont' : 'a'} déjà été récupéré${lines.length > 1 ? 's' : ''}. Les prochains s’y ajouteront à chaque paiement Apple Pay.`,
+          true,
+        )
+        return
+      }
+      await showReview(fresh)
+    } catch (error) {
+      fail(
+        'Fichier illisible',
+        `Le fichier n’a pas pu être lu : ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  }
+
+  /** Propose catégorie, enseigne et doublons, puis ouvre l'écran de validation. */
+  const showReview = async (debits: ParsedLine[]) => {
+    const [rules, aliases, allExpenses, importedFingerprints] = await Promise.all([
+      categorizationRuleRepository.all(),
+      merchantAliasRepository.all(),
+      expenseRepository.all(),
+      importedTransactionRepository.allFingerprints(),
+    ])
+    const existingFingerprints = buildExistingFingerprints(allExpenses, data.merchantName)
+    for (const fp of importedFingerprints) existingFingerprints.add(fp)
+
+    const nextRows: ReviewRow[] = debits.map((line) => {
+      const proposal = proposeCategorization(line.label, {
+        rules,
+        aliases,
+        merchants: data.merchants,
+        expenses: allExpenses,
+      })
+      // Rien d'appris pour ce libellé : on devine d'après le type de
+      // commerce (« Restaurant », « Auchan »…), quitte à proposer une
+      // catégorie qui n'existe pas encore.
+      const guess = proposal.categoryId ? null : guessCategory(line.label, data.categories)
+      const fingerprint = computeFingerprint(line.date, line.amount, line.label)
+      const isDuplicate = isDuplicateFingerprint(fingerprint, existingFingerprints)
+      const row: ReviewRow = {
+        tempId: newTempId(),
+        rawLine: line.rawLine,
+        date: line.date,
+        label: line.label,
+        amount: line.amount,
+        kind: 'depense',
+        relativeDate: line.relativeDate,
+        categoryId: proposal.categoryId ?? guess?.categoryId ?? null,
+        newCategory: guess?.newCategory ?? null,
+        merchantId: proposal.merchantId,
+        suggestedMerchantName: proposal.merchantId ? null : proposal.suggestedMerchantName,
+        merchantConfidence: proposal.merchantConfidence,
+        categoryConfidence: guess?.categoryId ? 'moyenne' : proposal.categoryConfidence,
+        fingerprint,
+        isDuplicate,
+        decision: 'ignorer',
+        memorize: true,
+        editing: false,
+      }
+      row.decision = !isDuplicate && canValidateRow(row) ? 'valider' : 'ignorer'
+      return row
+    })
+
+    setRows(nextRows)
+    setStep('review')
+    // Des catégories à créer ? On les propose tout de suite, d'un seul « oui ».
+    if (nextRows.some((row) => !row.categoryId && row.newCategory)) setCategoryOfferOpen(true)
   }
 
   const updateRow = (tempId: string, patch: Partial<ReviewRow>) => {
@@ -413,7 +472,7 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
   return (
     <Sheet
       open={open}
-      title="Importer une image"
+      title={applePay ? 'Paiements Apple Pay' : 'Importer une image'}
       onClose={close}
       tall={step === 'review'}
       action={
@@ -422,7 +481,37 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
           : undefined
       }
     >
-      {step === 'pick' ? (
+      {step === 'pick' && applePay ? (
+        <div className="import-flow__picker">
+          <span className="import-flow__picker-icon">
+            <Icon name="wallet" size={26} />
+          </span>
+          <div>
+            <p>Choisissez le fichier « Paiements.txt » où votre iPhone note chaque paiement Apple Pay.</p>
+            <p className="import-flow__hint">
+              Il se trouve dans iCloud Drive, dossier Raccourcis (ou Shortcuts). Seuls les paiements
+              pas encore récupérés vous sont proposés, avec leur catégorie.
+            </p>
+          </div>
+          <Button icon={<Icon name="wallet" size={17} />} onClick={() => fileInputRef.current?.click()}>
+            Choisir le fichier
+          </Button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".txt,text/plain"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void onLogChosen(file)
+            }}
+          />
+          <ApplePaySetupGuide />
+        </div>
+      ) : null}
+
+      {step === 'pick' && !applePay ? (
         <div className="import-flow__picker">
           <span className="import-flow__picker-icon">
             <Icon name="upload" size={26} />
@@ -457,16 +546,22 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
 
       {step === 'error' && failure ? (
         <div className="import-flow__picker">
-          <span className="import-flow__picker-icon import-flow__picker-icon--warning">
-            <Icon name="alert" size={26} />
+          <span
+            className={`import-flow__picker-icon ${failure.calm ? '' : 'import-flow__picker-icon--warning'}`}
+          >
+            <Icon name={failure.calm ? 'check' : 'alert'} size={26} />
           </span>
           <div>
             <p>{failure.title}</p>
             <p className="import-flow__hint">{failure.message}</p>
           </div>
-          <Button icon={<Icon name="upload" size={17} />} onClick={() => reset()}>
-            Choisir une autre image
-          </Button>
+          {failure.calm ? (
+            <Button onClick={close}>Fermer</Button>
+          ) : (
+            <Button icon={<Icon name="upload" size={17} />} onClick={() => reset()}>
+              {applePay ? 'Choisir un autre fichier' : 'Choisir une autre image'}
+            </Button>
+          )}
         </div>
       ) : null}
 
@@ -476,7 +571,11 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
             <span className="import-flow__progress-inner">{Math.round(progress * 100)}%</span>
           </div>
           <p className="import-flow__progress-label">
-            {phase === 'preparing' ? 'Préparation de l’image…' : 'Lecture du texte en cours…'}
+            {applePay
+              ? 'Lecture des paiements…'
+              : phase === 'preparing'
+                ? 'Préparation de l’image…'
+                : 'Lecture du texte en cours…'}
           </p>
           <Button
             variant="soft"
@@ -494,7 +593,11 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
         <div className="stack">
           <div className="review-summary">
             <SectionHeader
-              title={`${rows.length} opération${rows.length > 1 ? 's' : ''} détectée${rows.length > 1 ? 's' : ''}`}
+              title={
+                applePay
+                  ? `${rows.length} nouveau${rows.length > 1 ? 'x' : ''} paiement${rows.length > 1 ? 's' : ''}`
+                  : `${rows.length} opération${rows.length > 1 ? 's' : ''} détectée${rows.length > 1 ? 's' : ''}`
+              }
               subtitle={`${selectedCount} sélectionnée${selectedCount > 1 ? 's' : ''} pour import`}
             />
             <div className="review-summary__actions">
@@ -506,6 +609,21 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
               </Button>
             </div>
           </div>
+
+          {knownCount > 0 || unreadableCount > 0 ? (
+            <p className="import-flow__hint">
+              {[
+                knownCount > 0
+                  ? `${knownCount} paiement${knownCount > 1 ? 's' : ''} déjà récupéré${knownCount > 1 ? 's' : ''} auparavant, non reproposé${knownCount > 1 ? 's' : ''}.`
+                  : '',
+                unreadableCount > 0
+                  ? `${unreadableCount} ligne${unreadableCount > 1 ? 's' : ''} illisible${unreadableCount > 1 ? 's' : ''} ignorée${unreadableCount > 1 ? 's' : ''}.`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            </p>
+          ) : null}
 
           {creditCount > 0 ? (
             <p className="import-flow__hint">
@@ -589,6 +707,44 @@ export function ImportFlow({ open, onClose }: ImportFlowProps) {
         </div>
       ) : null}
     </Sheet>
+  )
+}
+
+/**
+ * Mode d'emploi pour l'iPhone, affiché sous le bouton : l'app ne peut pas
+ * créer l'automatisation elle-même, c'est l'utilisateur qui la pose une fois
+ * dans l'app Raccourcis.
+ */
+function ApplePaySetupGuide() {
+  return (
+    <details className="import-flow__setup">
+      <summary>Première fois : préparer l’iPhone (2 minutes)</summary>
+      <ol>
+        <li>
+          Ouvrez l’app <b>Raccourcis</b>, onglet <b>Automatisation</b>, puis touchez <b>+</b>.
+        </li>
+        <li>
+          Choisissez <b>Transaction</b>. Sélectionnez vos cartes, gardez toutes les catégories,
+          choisissez <b>Exécuter immédiatement</b>, puis <b>Suivant</b>.
+        </li>
+        <li>
+          Touchez <b>Nouveau raccourci vide</b>, puis ajoutez l’action <b>Ajouter au fichier texte</b>.
+        </li>
+        <li>
+          Dans le texte, insérez les variables <b>Date actuelle</b>, <b>Montant</b> et{' '}
+          <b>Commerçant</b> (ces deux dernières dans <b>Entrée du raccourci</b>), séparées par{' '}
+          <b>;</b> — par exemple <code>Date actuelle ; Montant ; Commerçant</code>.
+        </li>
+        <li>
+          Comme fichier, indiquez <b>Paiements.txt</b>, laissez <b>Nouvelle ligne</b> activé, puis
+          touchez <b>OK</b>.
+        </li>
+      </ol>
+      <p>
+        Ensuite, chaque paiement Apple Pay ajoute une ligne au fichier, sans rien vous demander.
+        Revenez ici quand vous voulez : les nouveaux paiements s’ajoutent en deux touches.
+      </p>
+    </details>
   )
 }
 
