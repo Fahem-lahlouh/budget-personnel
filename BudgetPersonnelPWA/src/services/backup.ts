@@ -249,9 +249,11 @@ export async function restoreBackup(backup: BackupFile): Promise<void> {
         ...(data.settings ?? {}),
         id: 'settings',
         schemaVersion: SCHEMA_VERSION,
-        // Le verrouillage suit l'appareil : un code présent ici ne doit pas
-        // être réactivé par un fichier venu d'ailleurs.
-        lockEnabled: current?.lockEnabled ?? false,
+        // Le verrouillage suit l'appareil, jamais le fichier : il reste
+        // obligatoire, et la longueur reste celle du code enregistré ici —
+        // sans quoi l'écran de code attendrait un nombre de chiffres faux.
+        lockEnabled: true,
+        pinLength: current?.pinLength ?? data.settings?.pinLength ?? 6,
         biometricsEnabled: current?.biometricsEnabled ?? false,
         demoSeeded: true,
       } as AppSettings)

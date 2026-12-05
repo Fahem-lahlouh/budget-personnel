@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useData } from '@/app/DataContext'
-import { useLock } from '@/app/LockContext'
 import { useToast } from '@/app/ToastContext'
 import { useSecurityGate } from '@/app/useSecurityGate'
 import { Card, SectionHeader } from '@/components/Card'
@@ -8,7 +7,6 @@ import { Button } from '@/components/Button'
 import { RadioList, Segmented, Switch } from '@/components/Field'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Icon } from '@/design-system/Icon'
-import { pinService } from '@/services/crypto'
 import { isPlatformAuthenticatorAvailable, webauthnService } from '@/services/webauthn'
 import { buildCsv, csvBlob, csvFileName } from '@/services/csv'
 import {
@@ -112,7 +110,6 @@ function describeDialog(dialog: NonNullable<Dialog>): string {
 
 export function SettingsScreen() {
   const data = useData()
-  const lock = useLock()
   const { notify } = useToast()
   const requireConfirm = useSecurityGate()
 
@@ -154,19 +151,6 @@ export function SettingsScreen() {
   // MARK: Sécurité — chaque changement sensible passe par `requireConfirm()`.
   // Sans code déjà configuré, la garde s'efface d'elle-même (rien à protéger).
 
-  const toggleLock = async (enabled: boolean) => {
-    if (enabled) {
-      setPinSheet({ mode: 'create', newLength: settings.pinLength })
-      return
-    }
-    if (!(await requireConfirm())) return
-    await pinService.clear()
-    await webauthnService.clear()
-    await data.updateSettings({ lockEnabled: false, biometricsEnabled: false })
-    lock.applySettings({ ...settings, lockEnabled: false })
-    notify('Verrouillage désactivé')
-  }
-
   const changePin = async () => {
     if (!(await requireConfirm())) return
     setPinSheet({ mode: 'change', newLength: settings.pinLength })
@@ -175,15 +159,9 @@ export function SettingsScreen() {
   const changePinLength = async (length: PinLength) => {
     if (length === settings.pinLength) return
     if (!(await requireConfirm())) return
-    if (settings.lockEnabled) {
-      // Le code existant doit être ressaisi (à son ancienne longueur) avant
-      // d'en choisir un nouveau à la longueur choisie.
-      setPinSheet({ mode: 'change', newLength: length })
-    } else {
-      // Pas encore de code : rien à reconfirmer, la longueur s'applique
-      // simplement au prochain code créé.
-      await data.updateSettings({ pinLength: length })
-    }
+    // Le code existant doit être ressaisi (à son ancienne longueur) avant
+    // d'en choisir un nouveau à la longueur choisie.
+    setPinSheet({ mode: 'change', newLength: length })
   }
 
   const changeUnlockDuration = async (duration: UnlockDuration) => {
@@ -302,34 +280,28 @@ export function SettingsScreen() {
           <div className="stack">
             <SectionHeader title="Sécurité" />
 
+            <p className="settings__note">
+              Code d’accès à {settings.pinLength} chiffres, demandé à chaque ouverture de l’app et
+              après 2 minutes en arrière-plan. Il ne peut pas être désactivé.
+            </p>
+
+            <button type="button" className="settings__row" onClick={() => void changePin()}>
+              <Icon name="key" size={18} />
+              <span>Modifier le code</span>
+              <Icon name="chevronRight" size={16} />
+            </button>
+
             <Switch
-              label="Verrouiller l’app par code"
-              description={`Code à ${settings.pinLength} chiffres demandé à l’ouverture.`}
-              checked={settings.lockEnabled}
-              onChange={(value) => void toggleLock(value)}
+              label="Déverrouiller avec Face ID / Touch ID"
+              description={
+                biometricsAvailable
+                  ? 'Ouvre l’app d’un regard ; le code reste demandé si Face ID échoue.'
+                  : 'Aucun authentificateur biométrique détecté sur cet appareil ou ce navigateur.'
+              }
+              checked={settings.biometricsEnabled}
+              disabled={!biometricsAvailable}
+              onChange={(value) => void toggleBiometrics(value)}
             />
-
-            {settings.lockEnabled ? (
-              <>
-                <button type="button" className="settings__row" onClick={() => void changePin()}>
-                  <Icon name="key" size={18} />
-                  <span>Modifier le code</span>
-                  <Icon name="chevronRight" size={16} />
-                </button>
-
-                <Switch
-                  label="Déverrouiller avec Face ID / Touch ID"
-                  description={
-                    biometricsAvailable
-                      ? 'Utilise l’authentificateur de l’appareil via WebAuthn.'
-                      : 'Aucun authentificateur biométrique détecté sur cet appareil ou ce navigateur.'
-                  }
-                  checked={settings.biometricsEnabled}
-                  disabled={!biometricsAvailable}
-                  onChange={(value) => void toggleBiometrics(value)}
-                />
-              </>
-            ) : null}
 
             <div className="field">
               <span className="field__label">Longueur du code</span>
@@ -634,7 +606,7 @@ export function SettingsScreen() {
             lockEnabled: true,
             pinLength: newLength,
           })
-          notify(wasCreate ? 'Verrouillage activé' : 'Code modifié', 'success')
+          notify(wasCreate ? 'Code créé' : 'Code modifié', 'success')
         }}
       />
 

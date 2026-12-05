@@ -48,20 +48,17 @@ enum SeedData {
     }
 
     static let recurring: [RecurringSeed] = [
-        .init(category: "Logement", details: "Loyer + badge", amount: 779, day: 5, type: .fixe, confidential: false, note: ""),
-        .init(category: "Autres", details: "Crédit Impot", amount: 527, day: 5, type: .fixe, confidential: true, note: "Mensualité de crédit"),
-        .init(category: "Véhicule", details: "Assurance voiture", amount: 93, day: 8, type: .fixe, confidential: false, note: ""),
-        .init(category: "Logement", details: "Assurance habitation", amount: 18.80, day: 8, type: .fixe, confidential: false, note: ""),
-        .init(category: "Télécommunications", details: "Abonnement téléphone", amount: 9.99, day: 10, type: .fixe, confidential: false, note: ""),
-        .init(category: "Télécommunications", details: "Abonnement téléphone épouse", amount: 8.99, day: 10, type: .fixe, confidential: false, note: ""),
-        .init(category: "Télécommunications", details: "Fibre Internet appartement", amount: 22.99, day: 10, type: .fixe, confidential: false, note: ""),
-        .init(category: "Équipements", details: "iPhone 16 Pro Max", amount: 63, day: 12, type: .fixe, confidential: false, note: "Mensualité"),
-        .init(category: "Équipements", details: "TV", amount: 50, day: 12, type: .fixe, confidential: false, note: "Mensualité"),
-        .init(category: "Équipements", details: "PlayStation 5", amount: 22.50, day: 12, type: .fixe, confidential: false, note: "Mensualité"),
-        .init(category: "Loisirs", details: "Basic-Fit", amount: 25, day: 15, type: .fixe, confidential: false, note: "Abonnement salle"),
-        .init(category: "Abonnements", details: "ChatGPT", amount: 23, day: 15, type: .fixe, confidential: false, note: "Abonnement mensuel"),
-        .init(category: "Abonnements", details: "Claude", amount: 21.61, day: 15, type: .fixe, confidential: false, note: "Abonnement mensuel"),
-        .init(category: "Logement", details: "Électricité", amount: 40, day: 20, type: .fixe, confidential: false, note: "Prélèvement mensuel")
+        .init(category: "Logement", details: "Loyer", amount: 850, day: 5, type: .fixe, confidential: false, note: ""),
+        .init(category: "Autres", details: "Prêt personnel", amount: 150, day: 5, type: .fixe, confidential: true, note: "Mensualité de crédit"),
+        .init(category: "Véhicule", details: "Assurance auto", amount: 55, day: 8, type: .fixe, confidential: false, note: ""),
+        .init(category: "Logement", details: "Assurance habitation", amount: 15, day: 8, type: .fixe, confidential: false, note: ""),
+        .init(category: "Télécommunications", details: "Forfait mobile", amount: 12.99, day: 10, type: .fixe, confidential: false, note: ""),
+        .init(category: "Télécommunications", details: "Box internet", amount: 29.99, day: 10, type: .fixe, confidential: false, note: ""),
+        .init(category: "Équipements", details: "Smartphone", amount: 30, day: 12, type: .fixe, confidential: false, note: "Mensualité"),
+        .init(category: "Loisirs", details: "Salle de sport", amount: 29.99, day: 15, type: .fixe, confidential: false, note: "Abonnement"),
+        .init(category: "Abonnements", details: "Musique en streaming", amount: 10.99, day: 15, type: .fixe, confidential: false, note: "Abonnement mensuel"),
+        .init(category: "Abonnements", details: "Vidéo en streaming", amount: 13.49, day: 15, type: .fixe, confidential: false, note: "Abonnement mensuel"),
+        .init(category: "Logement", details: "Électricité", amount: 65, day: 20, type: .fixe, confidential: false, note: "Prélèvement mensuel")
     ]
 
     // MARK: - Dépenses de démonstration
@@ -82,31 +79,28 @@ enum SeedData {
     /// une exceptionnelle, et deux lignes encore « à payer » pour que le rappel
     /// des récurrentes soit visible dès le premier lancement.
     static let demoExpenses: [ExpenseSeed] = [
-        .init(day: 5, category: "Logement", merchant: "", details: "Loyer + badge", amount: 779, type: .fixe, status: .paye, confidential: false, note: ""),
-        .init(day: 5, category: "Autres", merchant: "", details: "Crédit Impot", amount: 527, type: .fixe, status: .paye, confidential: true, note: "Mensualité de crédit"),
-        .init(day: 8, category: "Véhicule", merchant: "", details: "Assurance voiture", amount: 93, type: .fixe, status: .paye, confidential: false, note: ""),
-        .init(day: 8, category: "Logement", merchant: "", details: "Assurance habitation", amount: 18.80, type: .fixe, status: .paye, confidential: false, note: ""),
-        .init(day: 10, category: "Télécommunications", merchant: "", details: "Abonnement téléphone", amount: 9.99, type: .fixe, status: .paye, confidential: false, note: ""),
-        .init(day: 10, category: "Télécommunications", merchant: "", details: "Abonnement téléphone épouse", amount: 8.99, type: .fixe, status: .paye, confidential: false, note: ""),
-        .init(day: 10, category: "Télécommunications", merchant: "", details: "Fibre Internet appartement", amount: 22.99, type: .fixe, status: .paye, confidential: false, note: ""),
-        .init(day: 12, category: "Équipements", merchant: "", details: "iPhone 16 Pro Max", amount: 63, type: .fixe, status: .paye, confidential: false, note: "Mensualité"),
-        .init(day: 12, category: "Équipements", merchant: "", details: "TV", amount: 50, type: .fixe, status: .paye, confidential: false, note: "Mensualité"),
-        .init(day: 12, category: "Équipements", merchant: "", details: "PlayStation 5", amount: 22.50, type: .fixe, status: .paye, confidential: false, note: "Mensualité"),
-        .init(day: 14, category: "Restaurants", merchant: "Autre", details: "Restaurant", amount: 45, type: .variable, status: .paye, confidential: false, note: "Anniversaire"),
-        .init(day: 15, category: "Loisirs", merchant: "", details: "Basic-Fit", amount: 25, type: .fixe, status: .paye, confidential: false, note: "Abonnement salle"),
-        .init(day: 15, category: "Abonnements", merchant: "", details: "ChatGPT", amount: 23, type: .fixe, status: .paye, confidential: false, note: "Abonnement mensuel"),
-        .init(day: 16, category: "Courses", merchant: "Carrefour", details: "Courses Carrefour", amount: 82, type: .variable, status: .paye, confidential: false, note: "Courses de la semaine"),
-        .init(day: 18, category: "Vêtements", merchant: "Autre", details: "Chaussures", amount: 120, type: .variable, status: .paye, confidential: false, note: "Nike"),
-        .init(day: 19, category: "Courses", merchant: "Lidl", details: "Courses Lidl", amount: 46.30, type: .variable, status: .paye, confidential: false, note: ""),
-        .init(day: 21, category: "Véhicule", merchant: "Autre", details: "Essence", amount: 70, type: .variable, status: .paye, confidential: false, note: "Plein voiture"),
-        .init(day: 24, category: "Cadeaux", merchant: "Autre", details: "Cadeau", amount: 50, type: .exceptionnelle, status: .paye, confidential: true, note: "Cadeau surprise"),
+        .init(day: 5, category: "Logement", merchant: "", details: "Loyer", amount: 850, type: .fixe, status: .paye, confidential: false, note: ""),
+        .init(day: 5, category: "Autres", merchant: "", details: "Prêt personnel", amount: 150, type: .fixe, status: .paye, confidential: true, note: "Mensualité de crédit"),
+        .init(day: 8, category: "Véhicule", merchant: "", details: "Assurance auto", amount: 55, type: .fixe, status: .paye, confidential: false, note: ""),
+        .init(day: 8, category: "Logement", merchant: "", details: "Assurance habitation", amount: 15, type: .fixe, status: .paye, confidential: false, note: ""),
+        .init(day: 10, category: "Télécommunications", merchant: "", details: "Forfait mobile", amount: 12.99, type: .fixe, status: .paye, confidential: false, note: ""),
+        .init(day: 10, category: "Télécommunications", merchant: "", details: "Box internet", amount: 29.99, type: .fixe, status: .paye, confidential: false, note: ""),
+        .init(day: 12, category: "Équipements", merchant: "", details: "Smartphone", amount: 30, type: .fixe, status: .paye, confidential: false, note: "Mensualité"),
+        .init(day: 14, category: "Restaurants", merchant: "Autre", details: "Restaurant", amount: 32, type: .variable, status: .paye, confidential: false, note: ""),
+        .init(day: 15, category: "Loisirs", merchant: "", details: "Salle de sport", amount: 29.99, type: .fixe, status: .paye, confidential: false, note: "Abonnement"),
+        .init(day: 15, category: "Abonnements", merchant: "", details: "Musique en streaming", amount: 10.99, type: .fixe, status: .paye, confidential: false, note: "Abonnement mensuel"),
+        .init(day: 16, category: "Courses", merchant: "Carrefour", details: "Courses Carrefour", amount: 74.20, type: .variable, status: .paye, confidential: false, note: "Courses de la semaine"),
+        .init(day: 18, category: "Vêtements", merchant: "Autre", details: "Vêtements", amount: 45, type: .variable, status: .paye, confidential: false, note: ""),
+        .init(day: 19, category: "Courses", merchant: "Lidl", details: "Courses Lidl", amount: 38.50, type: .variable, status: .paye, confidential: false, note: ""),
+        .init(day: 21, category: "Véhicule", merchant: "Autre", details: "Essence", amount: 60, type: .variable, status: .paye, confidential: false, note: "Plein"),
+        .init(day: 24, category: "Cadeaux", merchant: "Autre", details: "Cadeau", amount: 30, type: .exceptionnelle, status: .paye, confidential: true, note: "Cadeau surprise"),
         // Encore à régler ce mois-ci — alimente le rappel du tableau de bord.
-        .init(day: 15, category: "Abonnements", merchant: "", details: "Claude", amount: 21.61, type: .fixe, status: .aPayer, confidential: false, note: "Abonnement mensuel"),
-        .init(day: 20, category: "Logement", merchant: "", details: "Électricité", amount: 40, type: .fixe, status: .aPayer, confidential: false, note: "Prélèvement mensuel")
+        .init(day: 15, category: "Abonnements", merchant: "", details: "Vidéo en streaming", amount: 13.49, type: .fixe, status: .aPayer, confidential: false, note: "Abonnement mensuel"),
+        .init(day: 20, category: "Logement", merchant: "", details: "Électricité", amount: 65, type: .fixe, status: .aPayer, confidential: false, note: "Prélèvement mensuel")
     ]
 
-    static let demoSalary: Double = 3000
-    static let demoSavingsGoal: Double = 300
+    static let demoSalary: Double = 2400
+    static let demoSavingsGoal: Double = 200
 
     // MARK: - Installation
 

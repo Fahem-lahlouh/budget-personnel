@@ -333,7 +333,8 @@ describe('settingsRepository', () => {
   it('crée les réglages par défaut à la première lecture', async () => {
     const settings = await settingsRepository.get()
     expect(settings.theme).toBe('system')
-    expect(settings.lockEnabled).toBe(false)
+    // Le code d'accès est obligatoire.
+    expect(settings.lockEnabled).toBe(true)
     expect(settings.schemaVersion).toBe(1)
   })
 

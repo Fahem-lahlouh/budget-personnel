@@ -54,22 +54,22 @@ export const SEED_MERCHANTS: Merchant[] = [
   sortOrder: index,
 }))
 
-/** Les 14 récurrentes du classeur. */
+/**
+ * Récurrentes de démonstration — **fictives**. L'app est publique : n'importe
+ * qui peut l'ouvrir et voir ce jeu, il ne doit rien contenir de personnel.
+ */
 export const SEED_RECURRING: RecurringExpense[] = [
-  ['Loyer + badge', 'cat-logement', 779, 5, ''],
-  ['Crédit Impot', 'cat-autres', 527, 5, 'Mensualité de crédit'],
-  ['Assurance voiture', 'cat-vehicule', 93, 8, ''],
-  ['Assurance habitation', 'cat-logement', 18.8, 8, ''],
-  ['Abonnement téléphone', 'cat-telecom', 9.99, 10, ''],
-  ['Abonnement téléphone épouse', 'cat-telecom', 8.99, 10, ''],
-  ['Fibre Internet appartement', 'cat-telecom', 22.99, 10, ''],
-  ['iPhone 16 Pro Max', 'cat-equipements', 63, 12, 'Mensualité'],
-  ['TV', 'cat-equipements', 50, 12, 'Mensualité'],
-  ['PlayStation 5', 'cat-equipements', 22.5, 12, 'Mensualité'],
-  ['Basic-Fit', 'cat-loisirs', 25, 15, 'Abonnement salle'],
-  ['ChatGPT', 'cat-abonnements', 23, 15, 'Abonnement mensuel'],
-  ['Claude', 'cat-abonnements', 21.61, 15, 'Abonnement mensuel'],
-  ['Électricité', 'cat-logement', 40, 20, 'Prélèvement mensuel'],
+  ['Loyer', 'cat-logement', 850, 5, ''],
+  ['Prêt personnel', 'cat-autres', 150, 5, 'Mensualité de crédit'],
+  ['Assurance auto', 'cat-vehicule', 55, 8, ''],
+  ['Assurance habitation', 'cat-logement', 15, 8, ''],
+  ['Forfait mobile', 'cat-telecom', 12.99, 10, ''],
+  ['Box internet', 'cat-telecom', 29.99, 10, ''],
+  ['Smartphone', 'cat-equipements', 30, 12, 'Mensualité'],
+  ['Salle de sport', 'cat-loisirs', 29.99, 15, 'Abonnement'],
+  ['Musique en streaming', 'cat-abonnements', 10.99, 15, 'Abonnement mensuel'],
+  ['Vidéo en streaming', 'cat-abonnements', 13.49, 15, 'Abonnement mensuel'],
+  ['Électricité', 'cat-logement', 65, 20, 'Prélèvement mensuel'],
 ].map(([description, categoryId, plannedAmount, dayOfMonth, note], index) => ({
   id: `rec-${index + 1}`,
   categoryId: categoryId as string,
@@ -79,14 +79,14 @@ export const SEED_RECURRING: RecurringExpense[] = [
   dayOfMonth: dayOfMonth as number,
   type: 'fixe' as const,
   note: note as string,
-  // Seul le crédit est marqué confidentiel dans le classeur d'origine.
-  confidential: description === 'Crédit Impot',
+  // Le prêt montre une ligne confidentielle dès le premier lancement.
+  confidential: description === 'Prêt personnel',
   active: true,
   sortOrder: index,
 }))
 
-export const DEMO_SALARY = 3000
-export const DEMO_SAVINGS_GOAL = 300
+export const DEMO_SALARY = 2400
+export const DEMO_SAVINGS_GOAL = 200
 
 interface DemoRow {
   day: number
@@ -106,26 +106,23 @@ interface DemoRow {
  * tableau de bord soit visible dès le premier lancement.
  */
 const DEMO_ROWS: DemoRow[] = [
-  { day: 5, categoryId: 'cat-logement', merchantId: '', description: 'Loyer + badge', amount: 779, type: 'fixe', status: 'paye', confidential: false, note: '' },
-  { day: 5, categoryId: 'cat-autres', merchantId: '', description: 'Crédit Impot', amount: 527, type: 'fixe', status: 'paye', confidential: true, note: 'Mensualité de crédit' },
-  { day: 8, categoryId: 'cat-vehicule', merchantId: '', description: 'Assurance voiture', amount: 93, type: 'fixe', status: 'paye', confidential: false, note: '' },
-  { day: 8, categoryId: 'cat-logement', merchantId: '', description: 'Assurance habitation', amount: 18.8, type: 'fixe', status: 'paye', confidential: false, note: '' },
-  { day: 10, categoryId: 'cat-telecom', merchantId: '', description: 'Abonnement téléphone', amount: 9.99, type: 'fixe', status: 'paye', confidential: false, note: '' },
-  { day: 10, categoryId: 'cat-telecom', merchantId: '', description: 'Abonnement téléphone épouse', amount: 8.99, type: 'fixe', status: 'paye', confidential: false, note: '' },
-  { day: 10, categoryId: 'cat-telecom', merchantId: '', description: 'Fibre Internet appartement', amount: 22.99, type: 'fixe', status: 'paye', confidential: false, note: '' },
-  { day: 12, categoryId: 'cat-equipements', merchantId: '', description: 'iPhone 16 Pro Max', amount: 63, type: 'fixe', status: 'paye', confidential: false, note: 'Mensualité' },
-  { day: 12, categoryId: 'cat-equipements', merchantId: '', description: 'TV', amount: 50, type: 'fixe', status: 'paye', confidential: false, note: 'Mensualité' },
-  { day: 12, categoryId: 'cat-equipements', merchantId: '', description: 'PlayStation 5', amount: 22.5, type: 'fixe', status: 'paye', confidential: false, note: 'Mensualité' },
-  { day: 14, categoryId: 'cat-restaurants', merchantId: 'mer-autre', description: 'Restaurant', amount: 45, type: 'variable', status: 'paye', confidential: false, note: 'Anniversaire' },
-  { day: 15, categoryId: 'cat-loisirs', merchantId: '', description: 'Basic-Fit', amount: 25, type: 'fixe', status: 'paye', confidential: false, note: 'Abonnement salle' },
-  { day: 15, categoryId: 'cat-abonnements', merchantId: '', description: 'ChatGPT', amount: 23, type: 'fixe', status: 'paye', confidential: false, note: 'Abonnement mensuel' },
-  { day: 16, categoryId: 'cat-courses', merchantId: 'mer-carrefour', description: 'Courses Carrefour', amount: 82, type: 'variable', status: 'paye', confidential: false, note: 'Courses de la semaine' },
-  { day: 18, categoryId: 'cat-vetements', merchantId: 'mer-autre', description: 'Chaussures', amount: 120, type: 'variable', status: 'paye', confidential: false, note: 'Nike' },
-  { day: 19, categoryId: 'cat-courses', merchantId: 'mer-lidl', description: 'Courses Lidl', amount: 46.3, type: 'variable', status: 'paye', confidential: false, note: '' },
-  { day: 21, categoryId: 'cat-vehicule', merchantId: 'mer-autre', description: 'Essence', amount: 70, type: 'variable', status: 'paye', confidential: false, note: 'Plein voiture' },
-  { day: 24, categoryId: 'cat-cadeaux', merchantId: 'mer-autre', description: 'Cadeau', amount: 50, type: 'exceptionnelle', status: 'paye', confidential: true, note: 'Cadeau surprise' },
-  { day: 15, categoryId: 'cat-abonnements', merchantId: '', description: 'Claude', amount: 21.61, type: 'fixe', status: 'aPayer', confidential: false, note: 'Abonnement mensuel' },
-  { day: 20, categoryId: 'cat-logement', merchantId: '', description: 'Électricité', amount: 40, type: 'fixe', status: 'aPayer', confidential: false, note: 'Prélèvement mensuel' },
+  { day: 5, categoryId: 'cat-logement', merchantId: '', description: 'Loyer', amount: 850, type: 'fixe', status: 'paye', confidential: false, note: '' },
+  { day: 5, categoryId: 'cat-autres', merchantId: '', description: 'Prêt personnel', amount: 150, type: 'fixe', status: 'paye', confidential: true, note: 'Mensualité de crédit' },
+  { day: 8, categoryId: 'cat-vehicule', merchantId: '', description: 'Assurance auto', amount: 55, type: 'fixe', status: 'paye', confidential: false, note: '' },
+  { day: 8, categoryId: 'cat-logement', merchantId: '', description: 'Assurance habitation', amount: 15, type: 'fixe', status: 'paye', confidential: false, note: '' },
+  { day: 10, categoryId: 'cat-telecom', merchantId: '', description: 'Forfait mobile', amount: 12.99, type: 'fixe', status: 'paye', confidential: false, note: '' },
+  { day: 10, categoryId: 'cat-telecom', merchantId: '', description: 'Box internet', amount: 29.99, type: 'fixe', status: 'paye', confidential: false, note: '' },
+  { day: 12, categoryId: 'cat-equipements', merchantId: '', description: 'Smartphone', amount: 30, type: 'fixe', status: 'paye', confidential: false, note: 'Mensualité' },
+  { day: 14, categoryId: 'cat-restaurants', merchantId: 'mer-autre', description: 'Restaurant', amount: 32, type: 'variable', status: 'paye', confidential: false, note: '' },
+  { day: 15, categoryId: 'cat-loisirs', merchantId: '', description: 'Salle de sport', amount: 29.99, type: 'fixe', status: 'paye', confidential: false, note: 'Abonnement' },
+  { day: 15, categoryId: 'cat-abonnements', merchantId: '', description: 'Musique en streaming', amount: 10.99, type: 'fixe', status: 'paye', confidential: false, note: 'Abonnement mensuel' },
+  { day: 16, categoryId: 'cat-courses', merchantId: 'mer-carrefour', description: 'Courses Carrefour', amount: 74.2, type: 'variable', status: 'paye', confidential: false, note: 'Courses de la semaine' },
+  { day: 18, categoryId: 'cat-vetements', merchantId: 'mer-autre', description: 'Vêtements', amount: 45, type: 'variable', status: 'paye', confidential: false, note: '' },
+  { day: 19, categoryId: 'cat-courses', merchantId: 'mer-lidl', description: 'Courses Lidl', amount: 38.5, type: 'variable', status: 'paye', confidential: false, note: '' },
+  { day: 21, categoryId: 'cat-vehicule', merchantId: 'mer-autre', description: 'Essence', amount: 60, type: 'variable', status: 'paye', confidential: false, note: 'Plein' },
+  { day: 24, categoryId: 'cat-cadeaux', merchantId: 'mer-autre', description: 'Cadeau', amount: 30, type: 'exceptionnelle', status: 'paye', confidential: true, note: 'Cadeau surprise' },
+  { day: 15, categoryId: 'cat-abonnements', merchantId: '', description: 'Vidéo en streaming', amount: 13.49, type: 'fixe', status: 'aPayer', confidential: false, note: 'Abonnement mensuel' },
+  { day: 20, categoryId: 'cat-logement', merchantId: '', description: 'Électricité', amount: 65, type: 'fixe', status: 'aPayer', confidential: false, note: 'Prélèvement mensuel' },
 ]
 
 /** Construit les dépenses de démonstration sur le mois de `reference`. */

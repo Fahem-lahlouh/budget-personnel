@@ -160,7 +160,7 @@ describe('restoreBackup', () => {
     expect(rows[0].description).toBe('Importée')
   })
 
-  it('ne réactive pas le verrouillage depuis un fichier importé', async () => {
+  it('garde le verrouillage de l’appareil, jamais celui du fichier', async () => {
     await bootstrap(new Date(2026, 8, 15))
     await db.settings.put({
       id: 'settings',
@@ -188,13 +188,13 @@ describe('restoreBackup', () => {
         merchants: [],
         recurring: [],
         monthBudgets: [],
-        // Le fichier prétend que le verrouillage était actif.
+        // Le fichier vient d'un autre appareil : Face ID et code à 4 chiffres.
         settings: {
           schemaVersion: 1,
           theme: 'dark',
-          lockEnabled: true,
+          lockEnabled: false,
           biometricsEnabled: true,
-          pinLength: 6,
+          pinLength: 4,
           protectedFields: DEFAULT_PROTECTED_FIELDS,
           unlockDuration: 'background',
           demoSeeded: true,
@@ -203,8 +203,10 @@ describe('restoreBackup', () => {
     })
 
     const settings = await db.settings.get('settings')
-    // Le code vit sur l'appareil : un fichier ne doit pas pouvoir le rallumer.
-    expect(settings?.lockEnabled).toBe(false)
+    // Le code vit sur l'appareil : il reste obligatoire, à sa longueur à lui,
+    // et Face ID n'est pas rallumé par un fichier.
+    expect(settings?.lockEnabled).toBe(true)
+    expect(settings?.pinLength).toBe(6)
     expect(settings?.biometricsEnabled).toBe(false)
     // Les préférences d'affichage, elles, sont bien restaurées.
     expect(settings?.theme).toBe('dark')

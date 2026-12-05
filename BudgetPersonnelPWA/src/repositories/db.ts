@@ -118,7 +118,7 @@ export function defaultSettings(): AppSettings {
     id: 'settings',
     schemaVersion: SCHEMA_VERSION,
     theme: 'system',
-    lockEnabled: false,
+    lockEnabled: true,
     biometricsEnabled: false,
     pinLength: 6,
     protectedFields: { ...DEFAULT_PROTECTED_FIELDS },
@@ -143,6 +143,9 @@ export function normalizeSettings(stored: AppSettings): AppSettings {
     ...stored,
     protectedFields: { ...fallback.protectedFields, ...stored.protectedFields },
     monthStartDay: clampMonthStartDay(stored.monthStartDay),
+    // Le code d'accès est obligatoire : un ancien réglage « désactivé » ne
+    // doit plus laisser l'app ouverte.
+    lockEnabled: true,
   }
 }
 

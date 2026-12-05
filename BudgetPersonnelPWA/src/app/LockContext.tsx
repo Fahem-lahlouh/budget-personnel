@@ -14,8 +14,11 @@ import type { AppSettings } from '@/models/types'
 
 /**
  * Verrouillage global de l'application : l'écran plein écran demandé au
- * lancement et après une absence prolongée, quand « Verrouiller l'app par
- * code » est activé dans les Réglages.
+ * lancement et après une absence prolongée.
+ *
+ * Il est **obligatoire** : l'adresse de l'app est publique. Sans code encore
+ * choisi (premier lancement), `needsSetup` impose sa création avant d'afficher
+ * quoi que ce soit ; ensuite, chaque ouverture demande le code ou Face ID.
  *
  * Le masquage **par champ** (salaire, montants des dépenses…) est une
  * question différente, traitée par `UnlockSession` — on peut très bien ne
@@ -30,6 +33,8 @@ interface LockState {
   /** Horodatage de fin de temporisation, `0` s'il n'y en a pas. */
   lockedOutUntil: number
   biometricsAvailable: boolean
+  /** Aucun code n'existe encore : il faut en créer un avant tout accès. */
+  needsSetup: boolean
   ready: boolean
 }
 
@@ -41,6 +46,8 @@ interface LockContextValue extends LockState {
   unlockWithBiometrics: () => Promise<boolean>
   lockNow: () => void
   applySettings: (settings: AppSettings) => void
+  /** Le code vient d'être créé : l'app s'ouvre. */
+  completeSetup: () => void
 }
 
 const LockContext = createContext<LockContextValue | null>(null)
@@ -60,14 +67,18 @@ export function LockProvider({
     failedAttempts: 0,
     lockedOutUntil: 0,
     biometricsAvailable: false,
+    needsSetup: false,
     ready: false,
   })
 
-  const lockEnabled = Boolean(settings?.lockEnabled)
+  // Toujours vrai désormais (voir `normalizeSettings`) ; gardé dans le contexte
+  // pour les écrans qui l'affichent.
+  const lockEnabled = settings ? settings.lockEnabled : true
   const biometricsEnabled = Boolean(settings?.biometricsEnabled)
   const hiddenSince = useRef<number>(0)
 
-  // Amorçage : l'app démarre verrouillée si un code est configuré.
+  // Amorçage : l'app démarre verrouillée si un code existe, et sur l'écran
+  // de création du code sinon. Rien n'est affiché avant (`ready`).
   useEffect(() => {
     if (!settings) return
     let cancelled = false
@@ -79,7 +90,8 @@ export function LockProvider({
       if (cancelled) return
       setState((prev) => ({
         ...prev,
-        locked: settings.lockEnabled && configured,
+        locked: configured,
+        needsSetup: !configured,
         biometricsAvailable: available,
         ready: true,
       }))
@@ -99,6 +111,10 @@ export function LockProvider({
    */
   const applySettings = useCallback((next: AppSettings) => {
     setState((prev) => ({ ...prev, locked: next.lockEnabled ? prev.locked : false }))
+  }, [])
+
+  const completeSetup = useCallback(() => {
+    setState((prev) => ({ ...prev, needsSetup: false, locked: false, failedAttempts: 0, lockedOutUntil: 0 }))
   }, [])
 
   const lockNow = useCallback(() => {
@@ -174,8 +190,19 @@ export function LockProvider({
       unlockWithBiometrics,
       lockNow,
       applySettings,
+      completeSetup,
     }),
-    [state, lockEnabled, biometricsEnabled, isLockedOut, submitPin, unlockWithBiometrics, lockNow, applySettings],
+    [
+      state,
+      lockEnabled,
+      biometricsEnabled,
+      isLockedOut,
+      submitPin,
+      unlockWithBiometrics,
+      lockNow,
+      applySettings,
+      completeSetup,
+    ],
   )
 
   return <LockContext.Provider value={value}>{children}</LockContext.Provider>

@@ -11,6 +11,7 @@ import { ExpenseEditor, type EditorMode } from '@/features/expenses/ExpenseEdito
 import { AnalyticsScreen } from '@/features/analytics/AnalyticsScreen'
 import { SettingsScreen } from '@/features/settings/SettingsScreen'
 import { LockScreen } from '@/features/security/LockScreen'
+import { LockSetup } from '@/features/security/LockSetup'
 import { AddOptionsSheet } from '@/features/imports/AddOptionsSheet'
 import { ImportFlow } from '@/features/imports/ImportFlow'
 import { ReceiptFlow } from '@/features/imports/ReceiptFlow'
@@ -71,7 +72,9 @@ function Shell() {
     merchantName: data.merchantName,
   })
 
-  if (!data.ready) {
+  // Tant que l'on ne sait pas si l'app est verrouillée, rien ne s'affiche :
+  // pas même un instant de données avant l'écran de code.
+  if (!data.ready || !lock.ready) {
     return (
       <div className="boot" role="status" aria-live="polite">
         <span className="boot__spinner" aria-hidden="true" />
@@ -80,82 +83,92 @@ function Shell() {
     )
   }
 
+  // Premier lancement : rien d'autre que la création du code, pas même
+  // l'app montée en dessous.
+  if (lock.needsSetup) return <LockSetup />
+
   // Ouvrir une dépense montre son détail (et son ticket) ; la modification
   // reste accessible depuis là, d'un bouton.
   const openDetailForExpense = (expense: Expense) => setDetail(expense)
 
+  // Verrouillée, l'app reste montée sous l'écran de code (une saisie en cours
+  // survit au verrouillage automatique) mais devient inerte : ni focus, ni
+  // lecteur d'écran ne l'atteignent.
+  const hiddenWhileLocked = lock.locked ? { inert: '', 'aria-hidden': true } : {}
+
   return (
-    <div className="app-shell">
-      {tab === 'dashboard' ? (
-        <DashboardScreen
-          onAddExpense={() => setEditor({ kind: 'create' })}
-          onAddFromRecurring={(recurringId) => setEditor({ kind: 'createFromRecurring', recurringId })}
-          onOpenYear={() => setYearOpen(true)}
-          onOpenSettings={() => setTab('settings')}
-        />
-      ) : null}
-
-      {tab === 'expenses' ? (
-        <ExpensesScreen onAdd={() => setEditor({ kind: 'create' })} onEdit={openDetailForExpense} />
-      ) : null}
-
-      {tab === 'analytics' ? <AnalyticsScreen /> : null}
-      {tab === 'settings' ? <SettingsScreen /> : null}
-
-      <TabBar active={tab} onSelect={setTab} onAdd={() => setAddOptionsOpen(true)} />
-
-      <ExpenseEditor
-        open={editor !== null}
-        mode={editor ?? { kind: 'create' }}
-        onClose={() => setEditor(null)}
-      />
-
-      <AddOptionsSheet
-        open={addOptionsOpen}
-        onClose={() => setAddOptionsOpen(false)}
-        onManual={() => {
-          setAddOptionsOpen(false)
-          setEditor({ kind: 'create' })
-        }}
-        onImport={() => {
-          setAddOptionsOpen(false)
-          setImportOpen(true)
-        }}
-        onReceipt={() => {
-          setAddOptionsOpen(false)
-          setReceiptOpen(true)
-        }}
-      />
-
-      <ImportFlow open={importOpen} onClose={() => setImportOpen(false)} />
-      <ReceiptFlow open={receiptOpen} onClose={() => setReceiptOpen(false)} />
-
-      <ExpenseDetailSheet
-        open={detail !== null}
-        expense={detail}
-        onClose={() => setDetail(null)}
-        onEdit={(expense) => {
-          setDetail(null)
-          setEditor({ kind: 'edit', expense })
-        }}
-      />
-
-      <Sheet open={yearOpen} tall title={`Année ${data.year}`} onClose={() => setYearOpen(false)}>
-        <div style={{ paddingTop: 12 }}>
-          <YearOverview
-            summary={yearSummary}
-            points={yearSummary.months.map((month) => ({
-              month: month.month,
-              salary: month.salary,
-              spent: month.total,
-            }))}
+    <>
+      <div className="app-shell" {...hiddenWhileLocked}>
+        {tab === 'dashboard' ? (
+          <DashboardScreen
+            onAddExpense={() => setEditor({ kind: 'create' })}
+            onAddFromRecurring={(recurringId) => setEditor({ kind: 'createFromRecurring', recurringId })}
+            onOpenYear={() => setYearOpen(true)}
+            onOpenSettings={() => setTab('settings')}
           />
-        </div>
-      </Sheet>
+        ) : null}
 
-      <UpdatePrompt />
+        {tab === 'expenses' ? (
+          <ExpensesScreen onAdd={() => setEditor({ kind: 'create' })} onEdit={openDetailForExpense} />
+        ) : null}
 
+        {tab === 'analytics' ? <AnalyticsScreen /> : null}
+        {tab === 'settings' ? <SettingsScreen /> : null}
+
+        <TabBar active={tab} onSelect={setTab} onAdd={() => setAddOptionsOpen(true)} />
+
+        <ExpenseEditor
+          open={editor !== null}
+          mode={editor ?? { kind: 'create' }}
+          onClose={() => setEditor(null)}
+        />
+
+        <AddOptionsSheet
+          open={addOptionsOpen}
+          onClose={() => setAddOptionsOpen(false)}
+          onManual={() => {
+            setAddOptionsOpen(false)
+            setEditor({ kind: 'create' })
+          }}
+          onImport={() => {
+            setAddOptionsOpen(false)
+            setImportOpen(true)
+          }}
+          onReceipt={() => {
+            setAddOptionsOpen(false)
+            setReceiptOpen(true)
+          }}
+        />
+
+        <ImportFlow open={importOpen} onClose={() => setImportOpen(false)} />
+        <ReceiptFlow open={receiptOpen} onClose={() => setReceiptOpen(false)} />
+
+        <ExpenseDetailSheet
+          open={detail !== null}
+          expense={detail}
+          onClose={() => setDetail(null)}
+          onEdit={(expense) => {
+            setDetail(null)
+            setEditor({ kind: 'edit', expense })
+          }}
+        />
+
+        <Sheet open={yearOpen} tall title={`Année ${data.year}`} onClose={() => setYearOpen(false)}>
+          <div style={{ paddingTop: 12 }}>
+            <YearOverview
+              summary={yearSummary}
+              points={yearSummary.months.map((month) => ({
+                month: month.month,
+                salary: month.salary,
+                spent: month.total,
+              }))}
+            />
+          </div>
+        </Sheet>
+
+        <UpdatePrompt />
+      </div>
       {lock.locked ? <LockScreen /> : null}
-    </div>
+    </>
   )
 }
